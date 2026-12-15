@@ -44,20 +44,27 @@ command = "taisukey.keifu-lineage.open"
 
 ## 現状を正直に
 
-アダプタは4つ入り、1つの系譜へ統合されます。Claude Code は
-`~/.claude/projects/`、Opencode は
-`~/.local/share/opencode/opencode.db` の session 表（`node:sqlite` のため
-Node >= 22.5 が必要で、古い Node では名前付きで飛ばします）、Gemini
-（Antigravity CLI）は `~/.gemini/antigravity-cli/conversations/` の
-会話ファイル名と日付だけを読み、中身は開きません。いずれも構造
-メタデータ（セッションID、開始時刻、プロジェクト）だけで、会話本文は
-出力へ一切入れません。既定でエージェントごとの直近50セッション
-（`HERDR_KEIFU_LIMIT`）、壊れたファイルや行は名前付きで飛ばします。
-セッションが無ければ架空サンプルへ落ち、その旨を stderr に出します。
-Codex CLI は `~/.codex/sessions/` の rollout ファイル冒頭の
-`session_meta` 行だけを読みます。Web エージェント（ChatGPT、
+アダプタは6つ入り、1つの系譜へ統合されます。
+
+| エージェント | 読む場所 | 備考 |
+|---|---|---|
+| Claude Code | `~/.claude/projects/` | セッションID、開始時刻、cwd |
+| Opencode | `~/.local/share/opencode/opencode.db` の session 表 | Node >= 22.5（`node:sqlite`）が必要。古い Node では名前付きで飛ばします |
+| Gemini（Antigravity CLI） | `~/.gemini/antigravity-cli/conversations/` | ファイル名と日付だけ。中身は開きません |
+| Codex CLI | `~/.codex/sessions/` の rollout ファイル | 冒頭の `session_meta` 行だけ |
+| Copilot CLI | `~/.copilot/session-state/<id>/workspace.yaml` | id、cwd、created_at。セッション名は読み出しません |
+| Hermes | `~/.hermes/state.db` の sessions 表 | Node >= 22.5 が必要。ローカルファイルのみ |
+
+いずれも構造メタデータ（セッションID、開始時刻、プロジェクト、記録が
+あれば親）だけで、会話本文もタイトルも出力へ一切入れません。既定で
+エージェントごとの直近50セッション（`HERDR_KEIFU_LIMIT`）、壊れた
+ファイルや行は名前付きで飛ばします。セッションが無ければ架空サンプルへ
+落ち、その旨を stderr に出します。Web エージェント（ChatGPT、
 ブラウザ版 Gemini）の記録は提供側にあり自分のマシンには無いため、
-読める物が無く対象外です。
+読める物が無く対象外です。手元にセッション記録が無いハーネス
+（Pi、OpenClaw、Aider 等）は、実物が現れるまでアダプタを作りません。
+形式の推測はしません。別マシンの Hermes も読みません。転送の仕組みは
+意図的に置いていません。
 
 往復については、`stats` アクションが系譜へ質問して答えを出します。
 選択したノードをエージェントへ返すには keifu-tui 本体に選択を外へ出す口が

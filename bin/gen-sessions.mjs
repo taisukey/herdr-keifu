@@ -14,6 +14,14 @@
 // - Codex CLI: ~/.codex/sessions/<yyyy>/<mm>/<dd>/rollout-*.jsonl
 //   (HERDR_KEIFU_CODEX_DIR). Reads only the session_meta line near the
 //   head of each file: id, timestamp, cwd, parent_thread_id when named.
+// - Copilot CLI: ~/.copilot/session-state/<id>/workspace.yaml
+//   (HERDR_KEIFU_COPILOT_DIR). Picks id, cwd, created_at only; the
+//   session name in that file is never read into the output.
+// - Hermes: ~/.hermes/state.db, sessions table
+//   (HERDR_KEIFU_HERMES_DB). Picks id, parent_session_id, cwd,
+//   started_at. Needs node:sqlite (Node >= 22.5), skipped by name
+//   without it. Local file only: reading another machine's Hermes
+//   record would need a transfer mechanism, which does not exist here.
 // Web agents keep no local transcript, so there is nothing local to
 // read; they stay out of scope.
 //
@@ -216,11 +224,86 @@ function codexSessions() {
   return out;
 }
 
+
+// --- Copilot CLI -------------------------------------------------------
+// One directory per session; workspace.yaml carries the metadata.
+// Only id / cwd / created_at lines are picked; name is never read out.
+function copilotSessions() {
+  const root = process.env.HERDR_KEIFU_COPILOT_DIR
+    || path.join(home, ".copilot", "session-state");
+  let dirs;
+  try {
+    dirs = fs.readdirSync(root, { withFileTypes: true })
+      .filter((e) => e.isDirectory() && !e.name.startsWith("."));
+  } catch { return []; }
+  const out = [];
+  for (const dir of dirs) {
+    const file = path.join(root, dir.name, "workspace.yaml");
+    let text;
+    try { text = fs.readFileSync(file, "utf8"); }
+    catch { console.error(`herdr-keifu: skipping broken copilot session ${dir.name}`); continue; }
+    const pick = {};
+    for (const line of text.split("\n")) {
+      const m = line.match(/^(id|cwd|created_at):\s*(.+?)\s*$/);
+      if (m) pick[m[1]] = m[2].replace(/^["']|["']$/g, "");
+    }
+    const start = Date.parse(pick.created_at || "");
+    if (!pick.id || !Number.isFinite(start)) {
+      console.error(`herdr-keifu: skipping broken copilot session ${dir.name}`);
+      continue;
+    }
+    const project = pick.cwd ? path.basename(pick.cwd) || pick.cwd : "copilot";
+    out.push({ agent: "copilot", id: pick.id, start, project, parentId: null });
+  }
+  return out;
+}
+
+// --- Hermes ------------------------------------------------------------
+// state.db sessions table, read-only. Local file only (see header).
+function hermesSessions() {
+  const dbPath = process.env.HERDR_KEIFU_HERMES_DB
+    || path.join(home, ".hermes", "state.db");
+  if (!fs.existsSync(dbPath)) return [];
+  let DatabaseSync;
+  try { ({ DatabaseSync } = createRequire(import.meta.url)("node:sqlite")); }
+  catch {
+    console.error("herdr-keifu: skipping hermes (node:sqlite needs Node >= 22.5)");
+    return [];
+  }
+  let rows;
+  try {
+    const db = new DatabaseSync(dbPath, { readOnly: true });
+    rows = db.prepare(
+      "select id, parent_session_id, cwd, started_at from sessions").all();
+    db.close();
+  } catch (e) {
+    console.error(`herdr-keifu: skipping hermes (${e.code || e.message})`);
+    return [];
+  }
+  const out = [];
+  for (const r of rows) {
+    const raw = r.started_at;
+    const start = typeof raw === "number"
+      ? (raw < 1e12 ? raw * 1000 : raw) : Date.parse(raw || "");
+    if (typeof r.id !== "string" || !Number.isFinite(start)) {
+      console.error("herdr-keifu: skipping broken hermes session row");
+      continue;
+    }
+    const project = typeof r.cwd === "string" && r.cwd
+      ? path.basename(r.cwd) || r.cwd : "hermes";
+    out.push({
+      agent: "hermes", id: r.id, start, project,
+      parentId: typeof r.parent_session_id === "string" ? r.parent_session_id : null,
+    });
+  }
+  return out;
+}
+
 // --- Merge -------------------------------------------------------------
-const PREFIX = { "claude-code": "cc", opencode: "oc", gemini: "gm", codex: "cx" };
+const PREFIX = { "claude-code": "cc", opencode: "oc", gemini: "gm", codex: "cx", copilot: "cp", hermes: "hm" };
 
 function realData() {
-  const sessions = [...claudeSessions(), ...opencodeSessions(), ...geminiSessions(), ...codexSessions()];
+  const sessions = [...claudeSessions(), ...opencodeSessions(), ...geminiSessions(), ...codexSessions(), ...copilotSessions(), ...hermesSessions()];
   if (!sessions.length) return null;
   // Limit per agent, so one busy agent cannot push the others out.
   const byAgent = new Map();

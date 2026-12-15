@@ -52,6 +52,8 @@ const isolated = {
   HERDR_KEIFU_OPENCODE_DB: path.join(none, "opencode.db"),
   HERDR_KEIFU_GEMINI_DIR: none,
   HERDR_KEIFU_CODEX_DIR: none,
+  HERDR_KEIFU_COPILOT_DIR: none,
+  HERDR_KEIFU_HERMES_DB: path.join(none, "state.db"),
 };
 const out2 = execFileSync("node", [path.join(here, "..", "bin", "gen-sessions.mjs")],
   { encoding: "utf8", env: { ...process.env, ...isolated, HERDR_KEIFU_CLAUDE_DIR: fix } });
@@ -83,22 +85,40 @@ if (DatabaseSync) {
     '{"timestamp":"2026-12-13T09:00:00Z","type":"session_meta","payload":{"id":"cxsession1","timestamp":"2026-12-13T09:00:00Z","cwd":"/home/u/proj-c","base_instructions":{"text":"SECRET"}}}\n' +
     '{"type":"response_item","payload":{"role":"user","content":"SECRET"}}\n');
   fs.writeFileSync(path.join(codexDir, "rollout-broken.jsonl"), "not json\n");
+  const copDir = path.join(fix, "copilot", "cpsession1");
+  fs.mkdirSync(copDir, { recursive: true });
+  fs.writeFileSync(path.join(copDir, "workspace.yaml"),
+    "id: cpsession1\ncwd: /home/u/proj-d\nname: SECRET\ncreated_at: 2026-12-14T09:00:00Z\n");
+  fs.mkdirSync(path.join(fix, "copilot", "broken1"));
+  const hermesDb = path.join(fix, "state.db");
+  const hdb = new DatabaseSync(hermesDb);
+  hdb.exec("create table sessions (id text, parent_session_id text, cwd text, started_at real, title text)");
+  const hins = hdb.prepare("insert into sessions values (?, ?, ?, ?, ?)");
+  hins.run("hmparent1", null, "/home/u/proj-e", Date.parse("2026-12-14T10:00:00Z") / 1000, "SECRET");
+  hins.run("hmchild22", "hmparent1", "/home/u/proj-e", Date.parse("2026-12-15T10:00:00Z") / 1000, "SECRET");
+  hins.run(null, null, null, null, null); // broken row: skipped by name
+  hdb.close();
   const out3 = execFileSync("node", [path.join(here, "..", "bin", "gen-sessions.mjs")],
     { encoding: "utf8", env: { ...process.env, ...isolated,
       HERDR_KEIFU_CLAUDE_DIR: fix, HERDR_KEIFU_OPENCODE_DB: dbPath,
       HERDR_KEIFU_GEMINI_DIR: gemDir,
-      HERDR_KEIFU_CODEX_DIR: path.join(fix, "codex") } });
+      HERDR_KEIFU_CODEX_DIR: path.join(fix, "codex"),
+      HERDR_KEIFU_COPILOT_DIR: path.join(fix, "copilot"),
+      HERDR_KEIFU_HERMES_DB: hermesDb } });
   assert.ok(!out3.includes("SECRET"), "opencode title leaked");
   const d3 = JSON.parse(out3);
   const groups = new Set(d3.nodes.map((n) => n.group));
   assert.ok(groups.has("claude-code") && groups.has("opencode") && groups.has("gemini")
-    && groups.has("codex"), "all four agents present");
+    && groups.has("codex") && groups.has("copilot") && groups.has("hermes"),
+    "all six agents present");
+  assert.ok(d3.edges.some((e) => e.from === "hm-hmparent" && e.to === "hm-hmchild2"),
+    "hermes parent edge");
   assert.ok(d3.edges.some((e) => e.from === "oc-ocparent" && e.to === "oc-occhild2"),
     "opencode parent edge");
   const ids3 = new Set(d3.nodes.map((n) => n.id));
   assert.equal(ids3.size, d3.nodes.length, "no duplicate ids after merge");
   for (const e of d3.edges) assert.ok(ids3.has(e.from) && ids3.has(e.to), "no dangling after merge");
-  console.log(`merged ok: ${d3.nodes.length} nodes, ${d3.edges.length} edges, 4 agents, no leak`);
+  console.log(`merged ok: ${d3.nodes.length} nodes, ${d3.edges.length} edges, 6 agents, no leak`);
 } else {
   console.log("merged skipped: node:sqlite unavailable");
 }
