@@ -46,11 +46,51 @@ fs.mkdirSync(path.join(fix, "proj-a"));
 fs.writeFileSync(path.join(fix, "proj-a", "a.jsonl"),
   '{"sessionId":"aaaa1111-0000","timestamp":"2026-12-10T09:00:00Z","cwd":"/home/u/proj-a","message":{"content":"SECRET"}}\nnot json\n');
 fs.writeFileSync(path.join(fix, "proj-a", "broken.jsonl"), "garbage\n");
+const none = path.join(fix, "none");
+const isolated = {
+  HERDR_KEIFU_CLAUDE_DIR: none,
+  HERDR_KEIFU_OPENCODE_DB: path.join(none, "opencode.db"),
+  HERDR_KEIFU_GEMINI_DIR: none,
+};
 const out2 = execFileSync("node", [path.join(here, "..", "bin", "gen-sessions.mjs")],
-  { encoding: "utf8", env: { ...process.env, HERDR_KEIFU_CLAUDE_DIR: fix } });
+  { encoding: "utf8", env: { ...process.env, ...isolated, HERDR_KEIFU_CLAUDE_DIR: fix } });
 assert.ok(!out2.includes("SECRET"), "conversation body leaked");
 const d2 = JSON.parse(out2);
 assert.equal(d2.grammar, 1);
 assert.equal(d2.nodes.length, 2, "project + 1 session");
 assert.equal(d2.edges.length, 1);
 console.log("adapter ok: 2 nodes, 1 edge, broken file skipped, no body leak");
+
+// Merged adapters: synthetic Opencode DB (parent edge) + Gemini dir,
+// merged with the Claude fixture above into one genealogy.
+const { DatabaseSync } = await import("node:sqlite").catch(() => ({}));
+if (DatabaseSync) {
+  const dbPath = path.join(fix, "opencode.db");
+  const db = new DatabaseSync(dbPath);
+  db.exec("create table session (id text, parent_id text, directory text, time_created integer, title text)");
+  const ins = db.prepare("insert into session values (?, ?, ?, ?, ?)");
+  ins.run("ocparent1", null, "/home/u/proj-b", Date.parse("2026-12-11T09:00:00Z"), "SECRET");
+  ins.run("occhild22", "ocparent1", "/home/u/proj-b", Date.parse("2026-12-12T09:00:00Z"), "SECRET");
+  ins.run(null, null, null, null, null); // broken row: skipped by name
+  db.close();
+  const gemDir = path.join(fix, "gemini");
+  fs.mkdirSync(gemDir);
+  fs.writeFileSync(path.join(gemDir, "conv-1234.db"), "not opened");
+  const out3 = execFileSync("node", [path.join(here, "..", "bin", "gen-sessions.mjs")],
+    { encoding: "utf8", env: { ...process.env, ...isolated,
+      HERDR_KEIFU_CLAUDE_DIR: fix, HERDR_KEIFU_OPENCODE_DB: dbPath,
+      HERDR_KEIFU_GEMINI_DIR: gemDir } });
+  assert.ok(!out3.includes("SECRET"), "opencode title leaked");
+  const d3 = JSON.parse(out3);
+  const groups = new Set(d3.nodes.map((n) => n.group));
+  assert.ok(groups.has("claude-code") && groups.has("opencode") && groups.has("gemini"),
+    "all three agents present");
+  assert.ok(d3.edges.some((e) => e.from === "oc-ocparent" && e.to === "oc-occhild2"),
+    "opencode parent edge");
+  const ids3 = new Set(d3.nodes.map((n) => n.id));
+  assert.equal(ids3.size, d3.nodes.length, "no duplicate ids after merge");
+  for (const e of d3.edges) assert.ok(ids3.has(e.from) && ids3.has(e.to), "no dangling after merge");
+  console.log(`merged ok: ${d3.nodes.length} nodes, ${d3.edges.length} edges, 3 agents, no leak`);
+} else {
+  console.log("merged skipped: node:sqlite unavailable");
+}

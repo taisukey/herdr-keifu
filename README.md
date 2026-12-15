@@ -41,13 +41,19 @@ Inside the pane, keifu-tui keys apply: arrows move, Enter re-roots,
 
 ## Status, honestly
 
-The Claude Code adapter is in: it reads `~/.claude/projects/` structural
-metadata only (session id, start time, project) — conversation bodies are
-never read into the output. Most recent 50 sessions by default
-(`HERDR_KEIFU_LIMIT`); broken files are skipped by name. With no sessions
-found it falls back to a fictional sample and says so on stderr. Codex /
-Gemini CLI / Opencode adapters are not in yet; web agents have no local
-transcript and stay out of scope.
+Three adapters are in, merged into one genealogy. Claude Code reads
+`~/.claude/projects/`; Opencode reads the session table of
+`~/.local/share/opencode/opencode.db` (needs Node >= 22.5 for
+`node:sqlite`; on older Node it is skipped by name); Gemini (Antigravity
+CLI) reads the conversation file names and dates under
+`~/.gemini/antigravity-cli/conversations/` without opening them. All read
+structural metadata only (session id, start time, project) — conversation
+bodies are never read into the output. Most recent 50 sessions per agent by
+default (`HERDR_KEIFU_LIMIT`); broken files and rows are skipped by name.
+With no sessions found it falls back to a fictional sample and says so on
+stderr. The Codex CLI adapter is not in yet. Web agents (ChatGPT, Gemini
+in the browser) keep their records on the provider's side, not on your
+machine, so there is nothing local to read; they stay out of scope.
 
 Round-trip: the `stats` action asks the genealogy a question and prints
 the answer. Returning a selected node to the agent needs a selection-out
@@ -72,7 +78,8 @@ node tests/conformance.mjs
 ## What it does not do
 
 - No build or startup hooks; nothing runs at install time.
-- No transcript reading yet, no write-back to agents, no network calls
+- No conversation bodies read, metadata only. No write-back to agents,
+  no network calls
   beyond the optional pinned fetch.
 - No screen driving: it shows lineage, it does not operate your session.
 
