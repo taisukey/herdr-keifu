@@ -11,4 +11,4 @@ jobs:
         with:
           node-version: 22
       - run: node tests/conformance.mjs
-      - run: sh -n bin/open-keifu.sh && sh -n bin/stats.sh
+      - run: sh -n bin/open-keifu.sh && sh -n bin/stats.sh && sh -n bin/lib.sh

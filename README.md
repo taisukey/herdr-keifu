@@ -87,6 +87,27 @@ is only the optional pinned `npx` fetch of keifu-tui, and — only when
 you set `HERDR_KEIFU_HERMES_SSH` — the ssh fragment fetch from your own
 machine.
 
+Configuration: environment variables win; unset ones may come from the
+plugin config file, `$(herdr plugin config-dir taisukey.keifu-lineage)/config`,
+as literal `KEY=VALUE` lines:
+
+```ini
+HERDR_KEIFU_HERMES_SSH=mx
+```
+
+The file is parsed against a whitelist and never executed.
+`HERDR_KEIFU_HERMES_REMOTE_CMD` is env-only, because it is a command.
+
+Hardening, briefly: inputs are bounded (head-only transcript reads,
+scan counts, fragment size/node/edge caps, day and timestamp ranges),
+output strings are stripped of control characters so a crafted
+id/label cannot inject terminal escapes, self-edges and cycle-forming
+edges are dropped by name, SQLite databases are copied to a private
+temp dir and opened there (a read-only open in place would create
+`-shm`/`-wal` side files), temp files are `mktemp` mode 600, and the
+ssh fetch validates the host (no option injection), uses BatchMode,
+and is bounded by a 20 s watchdog and an 8 MiB cap.
+
 ## Try without herdr
 
 ```sh

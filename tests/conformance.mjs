@@ -6,7 +6,10 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const out = execFileSync("node", [path.join(here, "..", "bin", "gen-sessions.mjs")], { encoding: "utf8" });
+const cleanEnv = { ...process.env };
+for (const k of Object.keys(cleanEnv)) if (k.startsWith("HERDR_KEIFU_")) delete cleanEnv[k];
+const out = execFileSync("node", [path.join(here, "..", "bin", "gen-sessions.mjs")],
+  { encoding: "utf8", env: cleanEnv });
 const data = JSON.parse(out);
 
 assert.equal(data.grammar, 1, "grammar must be 1");
@@ -166,4 +169,151 @@ if (DatabaseSync) {
   const d6 = JSON.parse(out6);
   assert.equal(d6.nodes.length, 0, "--only empty fragment");
   console.log("remote ok: merge, day shift, dup/dangling/broken skipped, --only empty");
+}
+
+// Hardening regressions: hostile fragment, absurd timestamps, parent
+// cycles, control-character injection, WAL side files, shell config.
+{
+  const gen = path.join(here, "..", "bin", "gen-sessions.mjs");
+  const run = (env, args = []) => execFileSync("node", [gen, ...args],
+    { encoding: "utf8", env: { ...process.env, ...isolated, ...env } });
+
+  // Hostile fragment: self-edge, cycle, absurd/negative/string days,
+  // control chars in id/label, oversized id, nested meta, missing label.
+  const hostile = path.join(fix, "hostile.json");
+  fs.writeFileSync(hostile, JSON.stringify({
+    grammar: 1, meta: { day0: 999999999 },
+    nodes: [
+      { id: "hm-a", label: "ok", day: 1, group: "hermes", meta: { deep: { x: "SECRET" } } },
+      { id: "hm-b", day: 2, group: "hermes" },
+      { id: "hm-self", label: "s", day: 1, group: "hermes" },
+      { id: "hm-huge", label: "h", day: 1e15, group: "hermes" },
+      { id: "hm-neg", label: "n", day: -1e9, group: "hermes" },
+      { id: "hm-str", label: "s", day: "3", group: "hermes" },
+      { id: "hm-\u001b[31mevil", label: "e", day: 1, group: "hermes" },
+      { id: "hm-" + "x".repeat(200), label: "long", day: 1, group: "hermes" },
+      { id: "hm-esc", label: "bad\u001b[2Jlabel", day: 1, group: "hermes" },
+    ],
+    edges: [
+      { from: "hm-a", to: "hm-b", type: "branch", day: 2 },
+      { from: "hm-b", to: "hm-a", type: "branch", day: 2 },
+      { from: "hm-self", to: "hm-self", type: "branch", day: 1 },
+      { from: "hm-a", to: "hm-esc", type: "branch", day: 1 },
+    ],
+    events: [],
+  }));
+  const outH = run({ HERDR_KEIFU_CLAUDE_DIR: fix, HERDR_KEIFU_REMOTE_JSON: hostile });
+  const dH = JSON.parse(outH);
+  const hIds = new Set(dH.nodes.map((n) => n.id));
+  assert.ok(hIds.has("hm-a") && hIds.has("hm-b") && hIds.has("hm-esc"), "valid remote nodes kept");
+  for (const bad of ["hm-huge", "hm-neg", "hm-str"]) assert.ok(!hIds.has(bad), `${bad} skipped`);
+  assert.ok(![...hIds].some((i) => i.includes("\u001b") || i.length > 128), "control/long ids skipped");
+  assert.ok(!outH.includes("\u001b"), "no terminal escapes in output");
+  assert.ok(!outH.includes("SECRET"), "fragment meta not carried over");
+  assert.ok(!dH.edges.some((e) => e.from === e.to), "self-edge dropped");
+  assert.ok(!(dH.edges.some((e) => e.from === "hm-a" && e.to === "hm-b")
+    && dH.edges.some((e) => e.from === "hm-b" && e.to === "hm-a")), "cycle broken");
+  const escNode = dH.nodes.find((n) => n.id === "hm-esc");
+  assert.equal(escNode.label, "bad[2Jlabel", "label sanitised");
+  assert.equal(dH.nodes.find((n) => n.id === "hm-b").label, "hm-b", "missing label defaults to id");
+  assert.ok(dH.edges.some((e) => e.from === "hm-a" && e.to === "hm-esc"),
+    "valid edge below a cycle survives pruning");
+
+  // Oversized fragment: node count cap refuses the whole fragment.
+  const big = path.join(fix, "big.json");
+  fs.writeFileSync(big, JSON.stringify({ grammar: 1,
+    nodes: Array.from({ length: 5001 }, (_, i) => ({ id: `hm-${i}`, label: "x", day: 0, group: "h" })),
+    edges: [], events: [] }));
+  const dBig = JSON.parse(run({ HERDR_KEIFU_CLAUDE_DIR: fix, HERDR_KEIFU_REMOTE_JSON: big }));
+  assert.equal(dBig.nodes.length, 2, "oversized fragment refused, local intact");
+
+  if (DatabaseSync) {
+    // Absurd timestamps and parent cycle / self-parent in a DB adapter.
+    const cycDb = path.join(fix, "cycle.db");
+    const cdb = new DatabaseSync(cycDb);
+    cdb.exec("create table sessions (id text, parent_session_id text, cwd text, started_at real, title text)");
+    const cins = cdb.prepare("insert into sessions values (?, ?, ?, ?, ?)");
+    cins.run("cyc-a", "cyc-b", "/home/u/proj-f", Date.parse("2026-12-14T10:00:00Z") / 1000, "SECRET");
+    cins.run("cyc-b", "cyc-a", "/home/u/proj-f", Date.parse("2026-12-15T10:00:00Z") / 1000, "SECRET");
+    cins.run("self-p", "self-p", "/home/u/proj-f", Date.parse("2026-12-15T11:00:00Z") / 1000, "SECRET");
+    cins.run("huge-t", null, "/home/u/proj-f", 1e20, "SECRET");
+    cins.run("neg-t", null, "/home/u/proj-f", -5000, "SECRET");
+    cdb.close();
+    const outC = run({ HERDR_KEIFU_HERMES_DB: cycDb }, ["--only", "hermes"]);
+    const dC = JSON.parse(outC);
+    assert.ok(!outC.includes("SECRET"), "cycle fixture title leaked");
+    assert.equal(dC.nodes.filter((n) => n.group === "hermes" && !n.id.startsWith("project:")).length, 3,
+      "absurd timestamps skipped, no crash");
+    assert.ok(!dC.edges.some((e) => e.from === e.to), "self-parent not a self-edge");
+    assert.ok(!(dC.edges.some((e) => e.from === "hm-cyc-a" && e.to === "hm-cyc-b")
+      && dC.edges.some((e) => e.from === "hm-cyc-b" && e.to === "hm-cyc-a")), "parent cycle broken");
+
+    // WAL database: generator must not create -shm/-wal beside source.
+    const walDir = path.join(fix, "wal");
+    fs.mkdirSync(walDir);
+    const walDb = path.join(walDir, "state.db");
+    const wdb = new DatabaseSync(walDb);
+    wdb.exec("PRAGMA journal_mode=WAL");
+    wdb.exec("create table sessions (id text, parent_session_id text, cwd text, started_at real, title text)");
+    wdb.prepare("insert into sessions values (?, ?, ?, ?, ?)")
+      .run("wal-1", null, "/home/u/proj-g", Date.parse("2026-12-15T10:00:00Z") / 1000, "SECRET");
+    wdb.close();
+    const before = fs.readdirSync(walDir).sort();
+    const outW = run({ HERDR_KEIFU_HERMES_DB: walDb }, ["--only", "hermes"]);
+    assert.ok(JSON.parse(outW).nodes.some((n) => n.id === "hm-wal-1"), "WAL row read via copy");
+    assert.deepEqual(fs.readdirSync(walDir).sort(), before, "no -shm/-wal created beside source DB");
+  }
+
+  // Control characters in a Claude cwd must not reach the output.
+  const escDir = path.join(fix, "esc-proj");
+  fs.mkdirSync(escDir);
+  fs.writeFileSync(path.join(escDir, "e.jsonl"),
+    JSON.stringify({ sessionId: "esc11111", timestamp: "2026-12-10T09:00:00Z",
+      cwd: "/home/u/proj\u001b[31mred", message: { content: "SECRET" } }) + "\n");
+  const outE = run({ HERDR_KEIFU_CLAUDE_DIR: fix });
+  assert.ok(!outE.includes("\u001b"), "cwd escape stripped");
+  console.log("hardening ok: hostile fragment, cycles, timestamps, WAL, escapes");
+}
+
+// Shell entrypoints: config file parsing, host injection refusal,
+// mktemp cleanup. ssh and keifu-tui are stubbed on PATH.
+{
+  const shFix = fs.mkdtempSync(path.join(os.tmpdir(), "hk-sh-"));
+  const stubBin = path.join(shFix, "bin");
+  const cfgDir = path.join(shFix, "config");
+  fs.mkdirSync(stubBin); fs.mkdirSync(cfgDir);
+  const marker = path.join(shFix, "ssh-called");
+  fs.writeFileSync(path.join(stubBin, "ssh"),
+    `#!/bin/sh\ntouch "${marker}"\nprintf '%s' '{"grammar":1,"meta":{"day0":0},"nodes":[{"id":"hm-stub1","label":"s","day":0,"group":"hermes"}],"edges":[],"events":[]}'\n`,
+    { mode: 0o755 });
+  fs.writeFileSync(path.join(stubBin, "keifu-tui"),
+    '#!/bin/sh\ncat "$1"\n', { mode: 0o755 });
+  const entry = path.join(here, "..", "bin", "open-keifu.sh");
+  const shEnv = { ...process.env, ...isolated,
+    PATH: `${stubBin}:${process.env.PATH}`,
+    HERDR_PLUGIN_CONFIG_DIR: cfgDir, TMPDIR: shFix };
+  delete shEnv.HERDR_KEIFU_HERMES_SSH;
+
+  // Config supplies the host; fragment merges; temp files cleaned up.
+  fs.writeFileSync(path.join(cfgDir, "config"),
+    "# comment\nHERDR_KEIFU_HERMES_SSH=fakehost\nHERDR_KEIFU_HERMES_REMOTE_CMD=touch " + marker + ".cmd\nEVIL=$(touch " + marker + ".evil)\n");
+  const outS = execFileSync("sh", [entry], { encoding: "utf8", env: shEnv });
+  assert.ok(JSON.parse(outS).nodes.some((n) => n.id === "hm-stub1"), "config host fetched and merged");
+  assert.ok(fs.existsSync(marker), "ssh stub called");
+  assert.ok(!fs.existsSync(marker + ".evil"), "config value never evaluated");
+  assert.ok(!fs.readdirSync(shFix).some((f) => f.startsWith("keifu-")), "temp files cleaned up");
+
+  // Host option injection via config: refused, ssh never called.
+  fs.rmSync(marker);
+  fs.writeFileSync(path.join(cfgDir, "config"),
+    "HERDR_KEIFU_HERMES_SSH=-oProxyCommand=touch " + marker + "\n");
+  execFileSync("sh", [entry], { encoding: "utf8", env: shEnv });
+  assert.ok(!fs.existsSync(marker), "ssh option injection refused");
+
+  // Environment wins over config.
+  fs.writeFileSync(path.join(cfgDir, "config"), "HERDR_KEIFU_HERMES_SSH=-bad\n");
+  const outS2 = execFileSync("sh", [entry],
+    { encoding: "utf8", env: { ...shEnv, HERDR_KEIFU_HERMES_SSH: "fakehost" } });
+  assert.ok(JSON.parse(outS2).nodes.some((n) => n.id === "hm-stub1"), "env wins over config");
+  console.log("shell ok: config whitelist, injection refused, temp cleanup");
 }

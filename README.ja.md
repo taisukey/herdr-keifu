@@ -88,6 +88,26 @@ command = "taisukey.keifu-lineage.open"
 版固定 `npx` 取得と、`HERDR_KEIFU_HERMES_SSH` を設定した時だけの、
 自分のマシンへの ssh 断片取得だけです。
 
+設定: 環境変数が優先で、未設定の分はプラグインの設定ファイル
+`$(herdr plugin config-dir taisukey.keifu-lineage)/config` から
+`KEY=VALUE` 形式で読めます。
+
+```ini
+HERDR_KEIFU_HERMES_SSH=mx
+```
+
+設定ファイルは白名簿で解析するだけで、実行はしません。
+`HERDR_KEIFU_HERMES_REMOTE_CMD` はコマンドなので環境変数のみです。
+
+堅牢化の要点: 入力には上限があります（トランスクリプトは冒頭だけ読む、
+走査件数、断片の大きさとノード・辺の数、日付と時刻の範囲）。出力文字列
+からは制御文字を取り除くので、細工した id やラベルでターミナルへ
+エスケープを注入できません。自己辺と循環を作る辺は名前付きで落とします。
+SQLite は私用の一時ディレクトリへコピーして開きます（その場で
+読み取り専用に開くと `-shm`/`-wal` が生まれるため）。一時ファイルは
+`mktemp` の権限600、ssh 取得はホスト検証（オプション注入の拒否）、
+BatchMode、20秒の見張り、8 MiB 上限付きです。
+
 ## herdr 無しで試す
 
 ```sh
