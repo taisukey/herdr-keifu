@@ -32,4 +32,17 @@ hk_fetch_remote "$REMOTE_TMP" || true
 
 node bin/gen-sessions.mjs > "$TMP"
 
-hk_run_keifu "$TMP"
+# Round-trip: hand the chosen node back as a file (see lib.sh for the
+# path promise). Gated on keifu-tui advertising --select-out (>= 0.13.0);
+# older binaries open the pane without it, named on stderr.
+if _hk_sel=$(hk_select_out_path); then
+  if hk_keifu_supports_select_out; then
+    mkdir -p "$(dirname "$_hk_sel")"
+    hk_run_keifu "$TMP" --select-out "$_hk_sel"
+  else
+    echo "herdr-keifu: installed keifu-tui has no --select-out (needs >= 0.13.0); pane opens without selection-out" >&2
+    hk_run_keifu "$TMP"
+  fi
+else
+  hk_run_keifu "$TMP"
+fi

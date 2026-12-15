@@ -32,7 +32,8 @@ hk_load_config() {
     case "$_hk_key" in
       HERDR_KEIFU_HERMES_SSH|HERDR_KEIFU_LIMIT|HERDR_KEIFU_NO_FETCH|\
       HERDR_KEIFU_CLAUDE_DIR|HERDR_KEIFU_OPENCODE_DB|HERDR_KEIFU_GEMINI_DIR|\
-      HERDR_KEIFU_CODEX_DIR|HERDR_KEIFU_COPILOT_DIR|HERDR_KEIFU_HERMES_DB)
+      HERDR_KEIFU_CODEX_DIR|HERDR_KEIFU_COPILOT_DIR|HERDR_KEIFU_HERMES_DB|\
+      HERDR_KEIFU_SELECT_OUT)
         # Environment wins; config only fills unset/empty variables.
         # The eval strings reference the value by name only; the value
         # itself is never re-parsed, so $(...) in it stays inert text.
@@ -122,4 +123,24 @@ hk_run_keifu() {
     echo "herdr-keifu: keifu-tui not found; fetching pinned @taisukey/keifu-tui@0.12.0 via npx (set HERDR_KEIFU_NO_FETCH=1 to refuse)" >&2
     npx -y @taisukey/keifu-tui@0.12.0 "$@"
   fi
+}
+
+# Where the pane's selection lands (round-trip). Default: selected.json
+# in the plugin config dir. HERDR_KEIFU_SELECT_OUT (env or config file)
+# overrides the path; the value "off" disables selection-out entirely.
+hk_select_out_path() {
+  case "${HERDR_KEIFU_SELECT_OUT:-}" in
+    off) return 1 ;;
+    "") printf '%s\n' "${HERDR_PLUGIN_CONFIG_DIR:-$HOME/.config/herdr/plugins/config/taisukey.keifu-lineage}/selected.json" ;;
+    *) printf '%s\n' "$HERDR_KEIFU_SELECT_OUT" ;;
+  esac
+}
+
+# Selection-out needs keifu-tui >= 0.13.0. Until that is published the
+# pinned npx fetch is 0.12.0, which would refuse the flag, so the pane
+# passes --select-out only when the installed binary advertises it in
+# --help. When the pin moves to 0.13.0, drop this gate for the npx path.
+hk_keifu_supports_select_out() {
+  command -v keifu-tui >/dev/null 2>&1 || return 1
+  keifu-tui --help 2>/dev/null | grep -q -- '--select-out'
 }

@@ -1,7 +1,7 @@
 // Conformance: generated JSON must satisfy the keifu grammar contract
 // (grammar: 1, no duplicate ids, no dangling edges, no cycles).
 import assert from "node:assert";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
@@ -427,4 +427,66 @@ if (DatabaseSync) {
     assert.ok(sshArgs.includes(opt), `ssh arg ${opt} present`);
   }
   console.log("ds-review ok: truncation named, depth/type strict, deterministic, whitelist, ssh hardened");
+}
+
+
+// ---------- round-trip: --select-out wiring + selected action ----------
+{
+  const fix = fs.mkdtempSync(path.join(os.tmpdir(), "hk-sel-"));
+  const stubBin = path.join(fix, "bin");
+  const cfg = path.join(fix, "cfg");
+  fs.mkdirSync(stubBin); fs.mkdirSync(cfg);
+  const argsFile = path.join(fix, "keifu-args");
+  const stub = (help) => fs.writeFileSync(path.join(stubBin, "keifu-tui"),
+    `#!/bin/sh\nif [ "$1" = "--help" ]; then echo "${help}"; exit 0; fi\n` +
+    `printf '%s\n' "$@" > "${argsFile}"\n`, { mode: 0o755 });
+  const runOpen = (extra = {}) => spawnSync("sh",
+    [path.join(here, "..", "bin", "open-keifu.sh")],
+    { encoding: "utf8", env: { ...process.env, ...isolated,
+      PATH: `${stubBin}:${process.env.PATH}`, TMPDIR: fix,
+      HERDR_PLUGIN_CONFIG_DIR: cfg, ...extra } });
+
+  // keifu-tui >= 0.13.0 (advertises --select-out): pane passes the flag
+  // with the default path in the plugin config dir.
+  stub("keifu-tui <data.json> --select-out <file>");
+  let r = runOpen();
+  assert.equal(r.status, 0, r.stderr);
+  let args = fs.readFileSync(argsFile, "utf8").trim().split("\n");
+  assert.ok(args.includes("--select-out"), "select-out passed");
+  assert.equal(args[args.indexOf("--select-out") + 1],
+    path.join(cfg, "selected.json"), "default selected.json path");
+
+  // Config override path, and off.
+  r = runOpen({ HERDR_KEIFU_SELECT_OUT: path.join(fix, "elsewhere.json") });
+  args = fs.readFileSync(argsFile, "utf8").trim().split("\n");
+  assert.equal(args[args.indexOf("--select-out") + 1],
+    path.join(fix, "elsewhere.json"), "override path honoured");
+  r = runOpen({ HERDR_KEIFU_SELECT_OUT: "off" });
+  args = fs.readFileSync(argsFile, "utf8").trim().split("\n");
+  assert.ok(!args.includes("--select-out"), "off disables select-out");
+
+  // Older keifu-tui: pane opens without the flag, named on stderr.
+  stub("keifu-tui <data.json>");
+  r = runOpen();
+  assert.equal(r.status, 0, r.stderr);
+  args = fs.readFileSync(argsFile, "utf8").trim().split("\n");
+  assert.ok(!args.includes("--select-out"), "old binary gets no flag");
+  assert.match(r.stderr, /no --select-out \(needs >= 0\.13\.0\)/,
+    "old binary named on stderr");
+
+  // selected action: missing, chosen, cancelled, off.
+  const runSelected = (extra = {}) => spawnSync("sh",
+    [path.join(here, "..", "bin", "selected.sh")],
+    { encoding: "utf8", env: { ...process.env, ...isolated,
+      HERDR_PLUGIN_CONFIG_DIR: cfg, ...extra } });
+  assert.match(runSelected().stdout, /no selection yet/);
+  fs.writeFileSync(path.join(cfg, "selected.json"),
+    '{"schema":1,"selected":"s1","node":{"id":"s1","label":"S"}}\n');
+  assert.equal(JSON.parse(runSelected().stdout).selected, "s1");
+  fs.writeFileSync(path.join(cfg, "selected.json"),
+    '{"schema":1,"selected":null}\n');
+  assert.match(runSelected().stdout, /cancel \(selected: null\)/);
+  assert.match(runSelected({ HERDR_KEIFU_SELECT_OUT: "off" }).stdout,
+    /selection-out is off/);
+  console.log("roundtrip ok: select-out gate, path promise, selected action");
 }

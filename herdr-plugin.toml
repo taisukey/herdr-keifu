@@ -4,7 +4,7 @@
 # Requires Node >= 18 on PATH (generator and keifu-tui run on Node).
 # No build/startup hooks: actions and panes only.
 id = "taisukey.keifu-lineage"
-version = "0.1.1"
+version = "0.2.0"
 min_herdr_version = "0.9.0"
 name = "keifu lineage"
 description = "Open the agent-session genealogy in keifu-tui, in a herdr pane."
@@ -26,3 +26,9 @@ id = "stats"
 title = "Keifu lineage stats"
 contexts = ["workspace"]
 command = ["sh", "bin/stats.sh"]
+
+[[actions]]
+id = "selected"
+title = "Keifu lineage selected node"
+contexts = ["workspace"]
+command = ["sh", "bin/selected.sh"]

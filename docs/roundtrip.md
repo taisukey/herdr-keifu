@@ -1,20 +1,39 @@
-# Round-trip: where the line is
+# Round-trip: show the lineage, hand the chosen node back
 
-keifu-tui (0.12.0) has no port that returns the current selection to the
-outside. Its query surface (`--query`) answers questions about data; the
-interactive screen keeps its selection inside the process and exits with
-only a status code.
+Two directions, both read-only over the genealogy:
 
-So the honest split is:
+- Ask: the `stats` action runs `keifu-tui --query stats` and prints the
+  answer in the pane.
+- Choose: the pane passes `--select-out <file>` to keifu-tui
+  (>= 0.13.0). Quitting with `q` (or menu Quit) writes the selected
+  node as one line of JSON, mode 600, atomically:
 
-- Plugin side, done: the `stats` action asks the genealogy a question
-  (`--query stats`) and prints the answer in the pane. Read-only.
-- keifu-tui side, not done: a selection-out port. The smallest honest
-  form is `--select-out FILE`: on quit (or on a dedicated key), write the
-  selected node id as one line of JSON, `{"schema":1,"selected":"<id>"}`,
-  to FILE, mode 600, nothing else. The plugin would point it at a file
-  the agent side can read, closing the reviewr-style loop: show the
-  lineage, hand the chosen node back.
+  ```json
+  {"schema":1,"selected":"<id>","node":{"id":"...","label":"...","group":"...","day":0}}
+  ```
 
-Until that port exists in keifu-tui, this plugin does not pretend to
-return a selection.
+  Optional node fields (`kind`, `group`, `day`) appear only when
+  present. Ctrl-C cancels and writes `{"schema":1,"selected":null}`
+  instead, overwriting any stale selection, so a reader can tell
+  "cancelled" from "chose this earlier". Signals (SIGTERM/SIGHUP/
+  SIGINT) also write the explicit null.
+
+## The file promise
+
+- Default path: `$HERDR_PLUGIN_CONFIG_DIR/selected.json`
+  (fallback `~/.config/herdr/plugins/config/taisukey.keifu-lineage/selected.json`).
+- `HERDR_KEIFU_SELECT_OUT` (environment or plugin config file)
+  overrides the path; the value `off` disables selection-out.
+- The `selected` action prints the file, or names the missing /
+  cancelled state. Agents can also read the file directly.
+- keifu-tui refuses a symlink at the target by name and never follows
+  it; the write is tmp + rename in the same directory.
+
+## Version gate
+
+`--select-out` lands in keifu-tui 0.13.0. Until that release is
+published, the plugin's pinned npx fetch stays at 0.12.0 and the pane
+passes the flag only when the installed `keifu-tui --help` advertises
+it; otherwise the pane opens without selection-out, named on stderr.
+The pin moves to 0.13.0 together with the release, and the gate for
+the npx path comes out then.

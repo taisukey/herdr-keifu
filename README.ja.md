@@ -85,9 +85,19 @@ ProxyCommand / ProxyJump、LocalCommand、転送系を切るので、設定の
 ホスト鍵は通常どおり `known_hosts` で確認し、未知・変更時は
 BatchMode のため問い合わせず、名前付きで取得を失敗させます。
 
-往復については、`stats` アクションが系譜へ質問して答えを出します。
-選択したノードをエージェントへ返すには keifu-tui 本体に選択を外へ出す口が
-要りますが、まだありません。線引きは
+往復については、`stats` アクションが系譜へ質問して答えを出し、ペインは
+選んだノードをファイルで返します。keifu-tui 0.13.0 以上が入っておれば、
+ペインを `q` で閉じた時に選択ノードが JSON 1行
+（`{"schema":1,"selected":"<id>","node":{...}}`、権限600）でプラグイン
+config ディレクトリの `selected.json`
+（`$HERDR_PLUGIN_CONFIG_DIR/selected.json`）へ書かれます。Ctrl-C は
+`{"schema":1,"selected":null}` を明示的に書き、古い選択を新しい物と
+誤読させません。置き場所は `HERDR_KEIFU_SELECT_OUT`（環境変数または
+プラグイン config ファイル）で変えられ、`off` で無効化できます。
+`selected` アクションが最後の選択を出し、無い場合・キャンセルの場合も
+名前付きで知らせます。keifu-tui 0.13.0 の公開までは npx の版固定は
+0.12.0 のままで、ペインは選択返し無しで開き、その旨を stderr へ出します。
+版固定は 0.13.0 公開と同時に上げます。詳細は
 [docs/roundtrip.md](docs/roundtrip.md) に書きました。
 
 ## データ
