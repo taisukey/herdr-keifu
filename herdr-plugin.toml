@@ -1,0 +1,27 @@
+# Manifest verified 2026-12-14 against herdr 0.9.5 on the M1:
+# `plugin link` succeeded after adding title/version/min_herdr_version,
+# pane opened and keifu-tui rendered; seen by taisukey in Rex/herdr.
+# Requires Node >= 18 on PATH (generator and keifu-tui run on Node).
+# No build/startup hooks: actions and panes only.
+id = "taisukey.keifu-lineage"
+version = "0.1.0"
+min_herdr_version = "0.9.0"
+name = "keifu lineage"
+description = "Open the agent-session genealogy in keifu-tui, in a herdr pane."
+
+[[actions]]
+id = "open"
+title = "Open keifu lineage"
+contexts = ["workspace"]
+command = ["sh", "bin/open-keifu.sh"]
+
+[[panes]]
+id = "lineage"
+title = "keifu lineage"
+command = ["sh", "bin/open-keifu.sh"]
+
+[[actions]]
+id = "stats"
+title = "Keifu lineage stats"
+contexts = ["workspace"]
+command = ["sh", "bin/stats.sh"]
