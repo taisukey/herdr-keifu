@@ -53,6 +53,14 @@ hk_load_config() {
 # variable no outbound connection is made.
 # Bounds: host validated (no ssh option injection), BatchMode,
 # 5 s connect timeout, 20 s overall watchdog, 8 MiB output cap.
+# The user's ssh config still applies for HostName/User/IdentityFile
+# (that is how a host alias like "mx" resolves), but command-executing
+# config is explicitly disabled on the command line, which ssh reads
+# before the config file: ProxyCommand/ProxyJump (a config entry must
+# not turn a fragment fetch into running a local command),
+# LocalCommand, and port/agent/X11 forwarding. Host-key checking is
+# left to the user's known_hosts with BatchMode semantics: an unknown
+# or changed host key fails the fetch by name instead of prompting.
 hk_fetch_remote() {
   _hk_dest=$1
   [ -n "${HERDR_KEIFU_HERMES_SSH:-}" ] || return 1
@@ -68,6 +76,9 @@ hk_fetch_remote() {
   _hk_pidfile="$_hk_dest.pid"
   { ssh -o BatchMode=yes -o ConnectTimeout=5 \
         -o ServerAliveInterval=5 -o ServerAliveCountMax=2 \
+        -o ProxyCommand=none -o ProxyJump=none \
+        -o PermitLocalCommand=no -o LocalCommand=none \
+        -o ClearAllForwardings=yes -o ForwardAgent=no -o ForwardX11=no \
         -- "$HERDR_KEIFU_HERMES_SSH" "$_hk_cmd" 2>/dev/null &
     echo $! > "$_hk_pidfile"
     wait $!

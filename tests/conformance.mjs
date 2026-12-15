@@ -70,7 +70,10 @@ console.log("adapter ok: 2 nodes, 1 edge, broken file skipped, no body leak");
 
 // Merged adapters: synthetic Opencode DB (parent edge) + Gemini dir,
 // merged with the Claude fixture above into one genealogy.
+const _emit = process.emitWarning;
+process.emitWarning = () => {}; // Node 22 experimental warning; shape checked below
 const { DatabaseSync } = await import("node:sqlite").catch(() => ({}));
+process.emitWarning = _emit;
 if (DatabaseSync) {
   const dbPath = path.join(fix, "opencode.db");
   const db = new DatabaseSync(dbPath);
@@ -316,4 +319,112 @@ if (DatabaseSync) {
     { encoding: "utf8", env: { ...shEnv, HERDR_KEIFU_HERMES_SSH: "fakehost" } });
   assert.ok(JSON.parse(outS2).nodes.some((n) => n.id === "hm-stub1"), "env wins over config");
   console.log("shell ok: config whitelist, injection refused, temp cleanup");
+}
+
+// DS-review regressions: truncation warnings, fragment depth/type
+// strictness, deterministic output, ssh command-executing config off.
+{
+  const gen = path.join(here, "..", "bin", "gen-sessions.mjs");
+  const { spawnSync } = await import("node:child_process");
+  const runBoth = (env, args = []) => {
+    const r = spawnSync("node", [gen, ...args],
+      { encoding: "utf8", env: { ...process.env, ...isolated, ...env } });
+    assert.equal(r.status, 0, r.stderr);
+    return r;
+  };
+
+  // Per-agent limit truncation is named on stderr, not silent.
+  const manyDir = path.join(fix, "many");
+  fs.mkdirSync(path.join(manyDir, "proj"), { recursive: true });
+  for (let i = 0; i < 5; i++) {
+    fs.writeFileSync(path.join(manyDir, "proj", `s${i}.jsonl`),
+      JSON.stringify({ sessionId: `many000${i}`, timestamp: `2026-12-1${i}T09:00:00Z`,
+        cwd: "/home/u/proj", message: { content: "SECRET" } }) + "\n");
+  }
+  const rT = runBoth({ HERDR_KEIFU_CLAUDE_DIR: manyDir, HERDR_KEIFU_LIMIT: "2" });
+  assert.match(rT.stderr, /claude-code truncated to most recent 2 of 5/,
+    "limit truncation named on stderr");
+  assert.equal(JSON.parse(rT.stdout).nodes.filter((n) => n.group === "claude-code"
+    && !n.id.startsWith("project:")).length, 2, "limit applied");
+
+  // Deeply nested fragment refused by name; local data intact.
+  const deep = path.join(fix, "deep.json");
+  fs.writeFileSync(deep, '{"grammar":1,"nodes":[],"edges":[],"meta":'
+    + '{"a":'.repeat(100) + "1" + "}".repeat(100) + "}");
+  const rD = runBoth({ HERDR_KEIFU_CLAUDE_DIR: fix, HERDR_KEIFU_REMOTE_JSON: deep });
+  assert.match(rD.stderr, /skipping remote fragment deep\.json/, "deep fragment named");
+  const localOnly = JSON.parse(runBoth({ HERDR_KEIFU_CLAUDE_DIR: fix }).stdout);
+  assert.equal(JSON.parse(rD.stdout).nodes.length, localOnly.nodes.length,
+    "deep fragment refused, local intact");
+
+  // Fragment type strictness: non-integer day, non-string label/group/type,
+  // array node/edge entries are skipped by name; valid ones merge.
+  const typed = path.join(fix, "typed.json");
+  fs.writeFileSync(typed, JSON.stringify({
+    grammar: 1, meta: { day0: Math.floor(Date.parse("2026-12-10T00:00:00Z") / 86400000) },
+    nodes: [
+      { id: "hm-ok", label: "ok", day: 1, group: "hermes" },
+      { id: "hm-frac", label: "x", day: 1.5, group: "hermes" },
+      { id: "hm-lbl", label: 42, day: 1, group: "hermes" },
+      { id: "hm-grp", label: "x", day: 1, group: ["hermes"] },
+      ["hm-array"],
+    ],
+    edges: [
+      { from: "project:claude-code:proj-a", to: "hm-ok", type: "session", day: 1 },
+      { from: "hm-ok", to: "hm-ok2", type: 7, day: 1 },
+      ["hm-ok"],
+    ],
+    events: [],
+  }));
+  const dTy = JSON.parse(runBoth({ HERDR_KEIFU_CLAUDE_DIR: fix,
+    HERDR_KEIFU_REMOTE_JSON: typed }).stdout);
+  const tyIds = new Set(dTy.nodes.map((n) => n.id));
+  assert.ok(tyIds.has("hm-ok"), "valid typed node merged");
+  for (const bad of ["hm-frac", "hm-lbl", "hm-grp"]) {
+    assert.ok(!tyIds.has(bad), `${bad} skipped on type`);
+  }
+
+  // Deterministic output: two runs byte-identical, nodes sorted.
+  const envAll = { HERDR_KEIFU_CLAUDE_DIR: fix };
+  const o1 = runBoth(envAll).stdout, o2 = runBoth(envAll).stdout;
+  assert.equal(o1, o2, "byte-identical output across runs");
+  const dO = JSON.parse(o1);
+  const keys = dO.nodes.map((n) => `${n.day}|${n.group}|${n.id}`);
+  assert.deepEqual(keys, [...keys].sort((a, b) => {
+    const [da, ga, ia] = a.split("|"), [db, gb, ib] = b.split("|");
+    return da - db || (ga < gb ? -1 : ga > gb ? 1 : 0) || (ia < ib ? -1 : 1);
+  }), "nodes in deterministic order");
+
+  // Control whitelist: bidi override and zero-width joiner stripped,
+  // ordinary punctuation and CJK kept.
+  const wlDir = path.join(fix, "wl-proj");
+  fs.mkdirSync(wlDir, { recursive: true });
+  fs.writeFileSync(path.join(wlDir, "w.jsonl"),
+    JSON.stringify({ sessionId: "wl111111", timestamp: "2026-12-10T09:00:00Z",
+      cwd: "/home/u/系譜\u202eproj\u200d-x", message: { content: "SECRET" } }) + "\n");
+  const outWl = runBoth({ HERDR_KEIFU_CLAUDE_DIR: fix }).stdout;
+  assert.ok(!outWl.includes("\u202e") && !outWl.includes("\u200d"),
+    "bidi/ZWJ stripped by whitelist");
+  assert.ok(outWl.includes("系譜"), "CJK kept by whitelist");
+
+  // ssh fetch disables command-executing config (args recorded by stub).
+  const shFix2 = fs.mkdtempSync(path.join(os.tmpdir(), "hk-sh2-"));
+  const stubBin2 = path.join(shFix2, "bin");
+  fs.mkdirSync(stubBin2);
+  const argsFile = path.join(shFix2, "ssh-args");
+  fs.writeFileSync(path.join(stubBin2, "ssh"),
+    `#!/bin/sh\nprintf '%s\\n' "$@" > "${argsFile}"\nprintf '%s' '{"grammar":1,"meta":{"day0":0},"nodes":[],"edges":[],"events":[]}'\n`,
+    { mode: 0o755 });
+  fs.writeFileSync(path.join(stubBin2, "keifu-tui"), '#!/bin/sh\ncat "$1"\n', { mode: 0o755 });
+  execFileSync("sh", [path.join(here, "..", "bin", "open-keifu.sh")],
+    { encoding: "utf8", env: { ...process.env, ...isolated,
+      PATH: `${stubBin2}:${process.env.PATH}`, TMPDIR: shFix2,
+      HERDR_KEIFU_HERMES_SSH: "fakehost" } });
+  const sshArgs = fs.readFileSync(argsFile, "utf8");
+  for (const opt of ["ProxyCommand=none", "ProxyJump=none", "PermitLocalCommand=no",
+                     "LocalCommand=none", "ClearAllForwardings=yes",
+                     "ForwardAgent=no", "ForwardX11=no", "BatchMode=yes"]) {
+    assert.ok(sshArgs.includes(opt), `ssh arg ${opt} present`);
+  }
+  console.log("ds-review ok: truncation named, depth/type strict, deterministic, whitelist, ssh hardened");
 }

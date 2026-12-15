@@ -47,15 +47,20 @@ Six adapters are in, merged into one genealogy:
 |---|---|---|
 | Claude Code | `~/.claude/projects/` | session id, start, cwd |
 | Opencode | `~/.local/share/opencode/opencode.db` session table | needs Node >= 22.5 (`node:sqlite`); skipped by name on older Node |
-| Gemini (Antigravity CLI) | `~/.gemini/antigravity-cli/conversations/` | file names and dates only, never opened |
+| Gemini (Antigravity CLI) | `~/.gemini/antigravity-cli/conversations/` | experimental: file names and dates only, never opened; format verified on one machine |
 | Codex CLI | `~/.codex/sessions/` rollout files | only the `session_meta` line at the head |
-| Copilot CLI | `~/.copilot/session-state/<id>/workspace.yaml` | id, cwd, created_at; the session name is never read out |
+| Copilot CLI | `~/.copilot/session-state/<id>/workspace.yaml` | id, cwd, created_at; the session name is never picked out or kept |
 | Hermes | `~/.hermes/state.db` sessions table | needs Node >= 22.5; local, or remote fragment over SSH (below) |
 
-All read structural metadata only (session id, start time, project,
-parent where named) — conversation bodies and titles are never read into
-the output. Most recent 50 sessions per agent by default
-(`HERDR_KEIFU_LIMIT`); broken files and rows are skipped by name. With no
+All pick out structural metadata only (session id, start time, project,
+parent where named). Transcript files are scanned head-only for those
+fields; conversation bodies and titles are never kept or written to the
+output. Most recent 50 sessions per agent by default
+(`HERDR_KEIFU_LIMIT`); when that cap (or any scan/fetch cap) cuts the
+genealogy, the truncation is named on stderr. Broken files and rows are
+skipped by name. Session starts outside 1990–2100 are treated as broken
+records: 1990 predates every agent harness, and the upper bound catches
+seconds/milliseconds confusion in record timestamps. With no
 sessions found it falls back to a fictional sample and says so on stderr.
 Web agents (ChatGPT, Gemini in the browser) keep their records on the
 provider's side, not on your machine, so there is nothing local to read;
@@ -71,7 +76,13 @@ command with `HERDR_KEIFU_HERMES_REMOTE_CMD`); the fragment is produced
 there by `node bin/gen-sessions.mjs --only hermes`, structural metadata
 only. Days align via the fragment's `meta.day0`. A failed fetch is
 skipped by name and the pane still opens. Without the variable, no
-outbound connection is made at all.
+outbound connection is made at all. Your ssh config still resolves the
+host alias (HostName/User/IdentityFile), but command-executing config
+is disabled for the fetch: ProxyCommand/ProxyJump, LocalCommand, and
+forwarding are explicitly turned off, so a config entry cannot turn a
+fragment fetch into running a local command. Host keys are checked
+against your `known_hosts` as usual; with BatchMode an unknown or
+changed key fails the fetch by name instead of prompting.
 
 Round-trip: the `stats` action asks the genealogy a question and prints
 the answer. Returning a selected node to the agent needs a selection-out
@@ -98,15 +109,22 @@ HERDR_KEIFU_HERMES_SSH=mx
 The file is parsed against a whitelist and never executed.
 `HERDR_KEIFU_HERMES_REMOTE_CMD` is env-only, because it is a command.
 
-Hardening, briefly: inputs are bounded (head-only transcript reads,
-scan counts, fragment size/node/edge caps, day and timestamp ranges),
-output strings are stripped of control characters so a crafted
+Hardening, briefly: inputs are bounded (head-only transcript scans,
+scan counts, fragment size/node/edge caps and a nesting-depth cap, day
+and timestamp ranges), output strings pass a character whitelist
+(letters, marks, numbers, punctuation, symbols, spaces) so a crafted
 id/label cannot inject terminal escapes, self-edges and cycle-forming
-edges are dropped by name, SQLite databases are copied to a private
-temp dir and opened there (a read-only open in place would create
-`-shm`/`-wal` side files), temp files are `mktemp` mode 600, and the
+edges are dropped by name, and output order is deterministic (same
+input, byte-identical JSON). SQLite databases are copied (with their
+`-wal`) to a private temp dir and opened there: a read-only open in
+place would create `-shm`/`-wal` side files beside the source, and the
+`node:sqlite` backup API needs that in-place open. The copy is checked
+for a WAL that moved mid-copy (retried, then named on stderr if the
+database stays busy, so recent sessions never vanish quietly) and must
+pass `PRAGMA quick_check`. Temp files are `mktemp` mode 600, and the
 ssh fetch validates the host (no option injection), uses BatchMode,
-and is bounded by a 20 s watchdog and an 8 MiB cap.
+disables proxy/local commands and forwarding, and is bounded by a 20 s
+watchdog and an 8 MiB cap.
 
 ## Try without herdr
 
@@ -119,9 +137,9 @@ node tests/conformance.mjs
 ## What it does not do
 
 - No build or startup hooks; nothing runs at install time.
-- No conversation bodies read, metadata only. No write-back to agents,
-  no network calls
-  beyond the optional pinned fetch.
+- No conversation bodies or titles kept or output; structural metadata
+  only. No write-back to agents, no network calls beyond the optional
+  pinned fetch and the opt-in ssh fragment fetch.
 - No screen driving: it shows lineage, it does not operate your session.
 
 MIT. See [LICENSE](LICENSE). 日本語版は [README.ja.md](README.ja.md)。

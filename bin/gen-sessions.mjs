@@ -1,7 +1,9 @@
 // Generate a keifu-grammar genealogy of agent sessions.
 //
-// Adapters (structural metadata only; conversation bodies are never read
-// into the output; everything is read-only):
+// Adapters (structural metadata only; conversation bodies and titles
+// are never kept or written to the output — files are scanned head-only
+// and only the metadata fields named below are picked out; everything
+// is read-only):
 // - Claude Code: ~/.claude/projects/<project>/<session>.jsonl
 //   (HERDR_KEIFU_CLAUDE_DIR). Picks sessionId, timestamp/startTime, cwd.
 //   Only the head of each file is read (1 MiB / 2000 lines at most).
@@ -17,7 +19,7 @@
 //   head of each file: id, timestamp, cwd, parent_thread_id when named.
 // - Copilot CLI: ~/.copilot/session-state/<id>/workspace.yaml
 //   (HERDR_KEIFU_COPILOT_DIR). Picks id, cwd, created_at only; the
-//   session name in that file is never read into the output.
+//   session name in that file is never picked out or kept.
 // - Hermes: ~/.hermes/state.db, sessions table
 //   (HERDR_KEIFU_HERMES_DB). Picks id, parent_session_id, cwd,
 //   started_at. Needs node:sqlite (Node >= 22.5), skipped by name
@@ -25,8 +27,15 @@
 //   record joins via a remote fragment (below), fetched over SSH by
 //   open-keifu.sh only when HERDR_KEIFU_HERMES_SSH is set (default off).
 // SQLite files are never opened in place: even a read-only open of a
-// WAL database creates -shm/-wal side files (measured), so the DB and
-// its -wal are copied to a private temp dir, opened there, and deleted.
+// WAL database creates -shm/-wal side files beside the source
+// (measured), and the node:sqlite backup API needs that in-place open,
+// so the DB and its -wal are copied to a private temp dir, opened
+// there, and deleted. Copy race: a writer checkpointing between the
+// two copies could pair a new DB with a stale -wal and silently drop
+// the most recent sessions, so the -wal size/mtime are checked across
+// the copy and the copy is retried while they move; if the database
+// stays busy, that is named on stderr instead of dropping quietly.
+// The copy also passes PRAGMA quick_check before rows are read.
 // Remote fragment: HERDR_KEIFU_REMOTE_JSON points at a keifu-grammar
 // JSON fragment (nodes/edges, e.g. produced on the other machine by
 // `node bin/gen-sessions.mjs --only hermes`). It merges into the local
@@ -66,14 +75,21 @@ const MAX_FRAGMENT_NODES = 5000;
 const MAX_FRAGMENT_EDGES = 10000;
 const MAX_DB_BYTES = 512 * 1024 * 1024;
 const DAY_MIN = -36600, DAY_MAX = 36600;        // ~100 years either way
+// Session-start bounds: 1990 predates every agent harness (and catches
+// epoch/unit mistakes in records); 2100 catches seconds/milliseconds/
+// microseconds confusion before it overflows date handling. A start
+// outside the window marks the row/file broken, skipped by name.
 const START_MIN = Date.parse("1990-01-01T00:00:00Z");
 const START_MAX = Date.parse("2100-01-01T00:00:00Z");
 
-// Strip C0/C1 controls and bidi overrides; cap length. Applied to every
-// string that reaches the output (ids, labels, groups, edge types).
+// Whitelist, not blacklist: keep letters, marks, numbers, punctuation,
+// symbols, and plain spaces; drop everything else (C0/C1 controls, bidi
+// overrides and other format chars, line/paragraph separators,
+// unassigned and private-use code points). Cap length. Applied to
+// every string that reaches the output (ids, labels, groups, types).
 function clean(s, max = 128) {
   if (typeof s !== "string") return "";
-  return s.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, "").slice(0, max);
+  return s.replace(/[^\p{L}\p{M}\p{N}\p{P}\p{S}\p{Zs}]/gu, "").slice(0, max);
 }
 function validStart(ms) {
   return Number.isFinite(ms) && ms >= START_MIN && ms <= START_MAX;
@@ -122,9 +138,22 @@ function sample() {
 function sqliteRows(agent, dbPath, query) {
   if (!isRegularFile(dbPath)) return null;
   let DatabaseSync;
-  try { ({ DatabaseSync } = createRequire(import.meta.url)("node:sqlite")); }
-  catch {
-    console.error(`herdr-keifu: skipping ${agent} (node:sqlite needs Node >= 22.5)`);
+  try {
+    // Node 22.x prints an ExperimentalWarning for node:sqlite; the
+    // adapter already names itself on stderr when it skips, so keep
+    // the pane free of the runtime's warning during the require.
+    const emit = process.emitWarning;
+    process.emitWarning = () => {};
+    try { ({ DatabaseSync } = createRequire(import.meta.url)("node:sqlite")); }
+    finally { process.emitWarning = emit; }
+  } catch { DatabaseSync = null; }
+  // Measured 2026-12-16: Node 22.24 exports DatabaseSync, StatementSync,
+  // constants, backup; Node 24.22/24.24 add Session. DatabaseSync (the
+  // only export used here) has the same name and shape in both, so no
+  // version branch is needed — but check the shape, not the version,
+  // and skip by name if a future runtime changes it.
+  if (typeof DatabaseSync !== "function") {
+    console.error(`herdr-keifu: skipping ${agent} (node:sqlite DatabaseSync unavailable on Node ${process.versions.node}; needs Node >= 22.5)`);
     return null;
   }
   let size;
@@ -133,16 +162,39 @@ function sqliteRows(agent, dbPath, query) {
     console.error(`herdr-keifu: skipping ${agent} (database over ${MAX_DB_BYTES} bytes)`);
     return null;
   }
+  const walStamp = () => {
+    try { const st = fs.statSync(dbPath + "-wal"); return `${st.size}:${st.mtimeMs}`; }
+    catch { return "none"; }
+  };
   let dir = null;
   try {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "herdr-keifu-db-"));
     fs.chmodSync(dir, 0o700);
     const copy = path.join(dir, "copy.db");
-    fs.copyFileSync(dbPath, copy);
-    if (isRegularFile(dbPath + "-wal")) fs.copyFileSync(dbPath + "-wal", copy + "-wal");
+    // Copy DB + -wal as a pair; if the -wal moved during the copy a
+    // checkpoint raced us and the pair may not match (recent rows
+    // silently lost on recovery). Retry while it moves, then name it.
+    let stable = false;
+    for (let attempt = 0; attempt < 3 && !stable; attempt++) {
+      const before = walStamp();
+      fs.copyFileSync(dbPath, copy);
+      if (isRegularFile(dbPath + "-wal")) fs.copyFileSync(dbPath + "-wal", copy + "-wal");
+      else try { fs.rmSync(copy + "-wal", { force: true }); } catch { /* none */ }
+      stable = walStamp() === before;
+    }
+    if (!stable) {
+      console.error(`herdr-keifu: ${agent} database is busy (WAL kept moving during copy); most recent sessions may be missing`);
+    }
     const db = new DatabaseSync(copy, { readOnly: true });
-    try { return query(db); }
-    finally { db.close(); }
+    try {
+      const check = db.prepare("PRAGMA quick_check").get();
+      const verdict = check && Object.values(check)[0];
+      if (verdict !== "ok") {
+        console.error(`herdr-keifu: skipping ${agent} (database copy failed quick_check: ${clean(String(verdict), 60)})`);
+        return null;
+      }
+      return query(db);
+    } finally { db.close(); }
   } catch (e) {
     console.error(`herdr-keifu: skipping ${agent} (${clean(e.code || e.message, 80)})`);
     return null;
@@ -192,13 +244,14 @@ function claudeSessions() {
   const root = process.env.HERDR_KEIFU_CLAUDE_DIR
     || path.join(home, ".claude", "projects");
   let dirs;
-  try { dirs = fs.readdirSync(root, { withFileTypes: true }).filter((e) => e.isDirectory()); }
+  try { dirs = fs.readdirSync(root, { withFileTypes: true }).filter((e) => e.isDirectory())
+      .sort((a, b) => (a.name < b.name ? -1 : 1)); }
   catch { return []; }
   const out = [];
   let scanned = 0;
   for (const dir of dirs) {
     let files;
-    try { files = fs.readdirSync(path.join(root, dir.name)).filter((f) => f.endsWith(".jsonl")); }
+    try { files = fs.readdirSync(path.join(root, dir.name)).filter((f) => f.endsWith(".jsonl")).sort(); }
     catch { console.error(`herdr-keifu: skipping unreadable project dir ${clean(dir.name)}`); continue; }
     for (const f of files) {
       if (++scanned > MAX_SCAN) {
@@ -229,6 +282,9 @@ function opencodeSessions() {
        order by time_created desc limit ?`).all(fetchLimit);
   });
   if (!rows) return [];
+  if (rows.length >= fetchLimit) {
+    console.error(`herdr-keifu: opencode fetch truncated at ${fetchLimit} rows; older sessions not scanned`);
+  }
   const out = [];
   for (const r of rows) {
     const start = Number(r.time_created);
@@ -252,7 +308,7 @@ function geminiSessions() {
   const root = process.env.HERDR_KEIFU_GEMINI_DIR
     || path.join(home, ".gemini", "antigravity-cli", "conversations");
   let files;
-  try { files = fs.readdirSync(root).filter((f) => f.endsWith(".db")); }
+  try { files = fs.readdirSync(root).filter((f) => f.endsWith(".db")).sort(); }
   catch { return []; }
   if (files.length > MAX_SCAN) {
     console.error(`herdr-keifu: gemini scan capped at ${MAX_SCAN} files`);
@@ -308,7 +364,7 @@ function codexSessions() {
   const root = process.env.HERDR_KEIFU_CODEX_DIR
     || path.join(home, ".codex", "sessions");
   let files;
-  try { files = fs.readdirSync(root, { recursive: true }); }
+  try { files = fs.readdirSync(root, { recursive: true }).sort(); }
   catch { return []; }
   const out = [];
   let scanned = 0;
@@ -326,14 +382,15 @@ function codexSessions() {
 
 // --- Copilot CLI -------------------------------------------------------
 // One directory per session; workspace.yaml carries the metadata.
-// Only id / cwd / created_at lines are picked; name is never read out.
+// Only id / cwd / created_at lines are picked; name is never kept.
 function copilotSessions() {
   const root = process.env.HERDR_KEIFU_COPILOT_DIR
     || path.join(home, ".copilot", "session-state");
   let dirs;
   try {
     dirs = fs.readdirSync(root, { withFileTypes: true })
-      .filter((e) => e.isDirectory() && !e.name.startsWith("."));
+      .filter((e) => e.isDirectory() && !e.name.startsWith("."))
+      .sort((a, b) => (a.name < b.name ? -1 : 1));
   } catch { return []; }
   if (dirs.length > MAX_SCAN) {
     console.error(`herdr-keifu: copilot scan capped at ${MAX_SCAN} dirs`);
@@ -373,6 +430,9 @@ function hermesSessions() {
     "select id, parent_session_id, cwd, started_at from sessions order by started_at desc limit ?"
   ).all(fetchLimit));
   if (!rows) return [];
+  if (rows.length >= fetchLimit) {
+    console.error(`herdr-keifu: hermes fetch truncated at ${fetchLimit} rows; older sessions not scanned`);
+  }
   const out = [];
   for (const r of rows) {
     const raw = r.started_at;
@@ -459,6 +519,14 @@ function pruneCycles(nodes, edges) {
   return kept;
 }
 
+// Deterministic output order: same input, byte-identical JSON.
+function sortGenealogy(data) {
+  const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  data.nodes.sort((x, y) => x.day - y.day || cmp(x.group, y.group) || cmp(x.id, y.id));
+  data.edges.sort((x, y) => x.day - y.day || cmp(x.from, y.from) || cmp(x.to, y.to) || cmp(x.type, y.type));
+  return data;
+}
+
 function realData() {
   const sessions = only ? ADAPTERS[only]()
     : Object.values(ADAPTERS).flatMap((fn) => fn());
@@ -469,9 +537,16 @@ function realData() {
     if (!byAgent.has(s.agent)) byAgent.set(s.agent, []);
     byAgent.get(s.agent).push(s);
   }
-  const kept = [...byAgent.values()]
-    .flatMap((list) => list.sort((a, b) => b.start - a.start).slice(0, limit))
-    .sort((a, b) => a.start - b.start);
+  const kept = [...byAgent.entries()].flatMap(([agent, list]) => {
+    // Deterministic: newest first, id breaks start-time ties.
+    list.sort((a, b) => b.start - a.start || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    if (list.length > limit) {
+      console.error(`herdr-keifu: ${agent} truncated to most recent ${limit} of ${list.length} sessions (HERDR_KEIFU_LIMIT)`);
+    }
+    return list.slice(0, limit);
+  }).sort((a, b) => a.start - b.start
+    || (a.agent < b.agent ? -1 : a.agent > b.agent ? 1 : 0)
+    || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const day0 = Math.floor(kept[0].start / 86400000);
   const dayOf = (ms) => Math.floor(ms / 86400000) - day0;
 
@@ -510,7 +585,7 @@ function realData() {
   for (const s of kept) if (s.nodeId) counts[s.agent] = (counts[s.agent] || 0) + 1;
   console.error("herdr-keifu: sessions by agent: " +
     Object.entries(counts).map(([a, n]) => `${a} ${n}`).join(", "));
-  return { grammar: 1, nodes, edges: pruneCycles(nodes, edges), events: [], meta: { day0 } };
+  return sortGenealogy({ grammar: 1, nodes, edges: pruneCycles(nodes, edges), events: [], meta: { day0 } });
 }
 
 // Merge a remote fragment (HERDR_KEIFU_REMOTE_JSON) into data. Returns
@@ -524,12 +599,28 @@ function mergeRemote(data) {
   try {
     if (!isRegularFile(file)) throw new Error("not a regular file");
     if (fs.statSync(file).size > MAX_FRAGMENT_BYTES) throw new Error("oversized");
-    frag = JSON.parse(fs.readFileSync(file, "utf8"));
+    const text = fs.readFileSync(file, "utf8");
+    // Depth cap before JSON.parse: a fragment is flat (nodes/edges/
+    // meta), so nesting beyond 32 is hostile or broken, and deeply
+    // nested JSON can exhaust the parser stack. String-aware scan.
+    let depth = 0, inStr = false, esc = false;
+    for (const ch of text) {
+      if (inStr) {
+        if (esc) esc = false;
+        else if (ch === "\\") esc = true;
+        else if (ch === '"') inStr = false;
+      } else if (ch === '"') inStr = true;
+      else if (ch === "{" || ch === "[") { if (++depth > 32) throw new Error("nested too deep"); }
+      else if (ch === "}" || ch === "]") depth--;
+    }
+    frag = JSON.parse(text);
   } catch {
     console.error(`herdr-keifu: skipping remote fragment ${clean(path.basename(file))} (missing, broken, or oversized)`);
     return data;
   }
-  if (!frag || typeof frag !== "object" || !Array.isArray(frag.nodes) || !Array.isArray(frag.edges)
+  if (!frag || typeof frag !== "object" || Array.isArray(frag)
+      || !Array.isArray(frag.nodes) || !Array.isArray(frag.edges)
+      || (frag.meta !== undefined && (typeof frag.meta !== "object" || frag.meta === null || Array.isArray(frag.meta)))
       || (frag.grammar !== undefined && frag.grammar !== 1)) {
     console.error(`herdr-keifu: skipping remote fragment ${clean(path.basename(file))} (not a grammar 1 fragment)`);
     return data;
@@ -549,9 +640,12 @@ function mergeRemote(data) {
   const keptIds = new Set();
   let added = 0;
   for (const n of frag.nodes) {
-    const id = n && typeof n.id === "string" ? clean(n.id) : "";
-    const day = n && Number.isFinite(n.day) ? n.day + shift : NaN;
-    if (!id || id !== n.id || !(day >= DAY_MIN && day <= DAY_MAX)) {
+    const plain = n && typeof n === "object" && !Array.isArray(n);
+    const id = plain && typeof n.id === "string" ? clean(n.id) : "";
+    const day = plain && Number.isInteger(n.day) ? n.day + shift : NaN;
+    if (!plain || !id || id !== n.id || !(day >= DAY_MIN && day <= DAY_MAX)
+        || (n.label !== undefined && typeof n.label !== "string")
+        || (n.group !== undefined && typeof n.group !== "string")) {
       console.error("herdr-keifu: skipping broken remote node"); continue;
     }
     if (seen.has(id)) {
@@ -567,10 +661,12 @@ function mergeRemote(data) {
   }
   const newEdges = [];
   for (const e of frag.edges) {
-    const from = e && typeof e.from === "string" ? clean(e.from) : "";
-    const to = e && typeof e.to === "string" ? clean(e.to) : "";
-    const day = e && Number.isFinite(e.day) ? e.day + shift : NaN;
-    if (!from || !to || from !== e.from || to !== e.to
+    const plain = e && typeof e === "object" && !Array.isArray(e);
+    const from = plain && typeof e.from === "string" ? clean(e.from) : "";
+    const to = plain && typeof e.to === "string" ? clean(e.to) : "";
+    const day = plain && Number.isInteger(e.day) ? e.day + shift : NaN;
+    if (!plain || !from || !to || from !== e.from || to !== e.to
+        || (e.type !== undefined && typeof e.type !== "string")
         || !(day >= DAY_MIN && day <= DAY_MAX)
         || !seen.has(from) || !seen.has(to)
         || (!keptIds.has(from) && !keptIds.has(to))) {
@@ -585,7 +681,7 @@ function mergeRemote(data) {
   }
   base.edges = pruneCycles(base.nodes, [...base.edges, ...newEdges]);
   console.error(`herdr-keifu: remote fragment merged: ${added} nodes (day shift ${shift})`);
-  return base;
+  return sortGenealogy(base);
 }
 
 let data = mergeRemote(realData());
