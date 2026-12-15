@@ -12,7 +12,7 @@ it does not drive your agents.
 - herdr >= 0.9.0
 - Node >= 18 on `PATH` (the generator and keifu-tui both run on Node)
 - keifu-tui: if `keifu-tui` is not on `PATH`, the plugin fetches the pinned
-  `@taisukey/keifu-tui@0.12.0` via `npx` and says so on stderr. Set
+  `@taisukey/keifu-tui@0.13.0` via `npx` and says so on stderr. Set
   `HERDR_KEIFU_NO_FETCH=1` to refuse the fetch and install it yourself.
 
 ## Install
@@ -97,9 +97,9 @@ stale selection is never mistaken for a fresh one. Set
 `HERDR_KEIFU_SELECT_OUT` (environment or plugin config file) to
 choose one exact path, or to `off` to disable. The `selected`
 action validates and prints the newest selection (or names the
-missing / cancelled / invalid state). Until keifu-tui 0.13.0 is published, the pinned npx
-fetch stays at 0.12.0 and the pane opens without selection-out, named
-on stderr; the pin moves to 0.13.0 together with that release. See
+missing / cancelled / invalid state). The pinned npx fetch is
+0.13.0, so selection-out works on that path; an installed older
+keifu-tui opens the pane without it, named on stderr. See
 [docs/roundtrip.md](docs/roundtrip.md).
 
 ## Data
@@ -143,7 +143,7 @@ watchdog and an 8 MiB cap.
 
 ```sh
 node bin/gen-sessions.mjs > /tmp/lineage.json
-npx -y @taisukey/keifu-tui@0.12.0 /tmp/lineage.json --print
+npx -y @taisukey/keifu-tui@0.13.0 /tmp/lineage.json --print
 node tests/conformance.mjs
 ```
 

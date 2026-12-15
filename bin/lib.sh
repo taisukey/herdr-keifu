@@ -117,11 +117,11 @@ hk_run_keifu() {
   if command -v keifu-tui >/dev/null 2>&1; then
     keifu-tui "$@"
   elif [ "${HERDR_KEIFU_NO_FETCH:-}" = "1" ]; then
-    echo "herdr-keifu: keifu-tui not found and HERDR_KEIFU_NO_FETCH=1; install @taisukey/keifu-tui@0.12.0 yourself" >&2
+    echo "herdr-keifu: keifu-tui not found and HERDR_KEIFU_NO_FETCH=1; install @taisukey/keifu-tui@0.13.0 yourself" >&2
     return 1
   else
-    echo "herdr-keifu: keifu-tui not found; fetching pinned @taisukey/keifu-tui@0.12.0 via npx (set HERDR_KEIFU_NO_FETCH=1 to refuse)" >&2
-    npx -y @taisukey/keifu-tui@0.12.0 "$@"
+    echo "herdr-keifu: keifu-tui not found; fetching pinned @taisukey/keifu-tui@0.13.0 via npx (set HERDR_KEIFU_NO_FETCH=1 to refuse)" >&2
+    npx -y @taisukey/keifu-tui@0.13.0 "$@"
   fi
 }
 
@@ -145,14 +145,14 @@ hk_select_out_path() {
   esac
 }
 
-# Selection-out needs keifu-tui >= 0.13.0. Until that is published the
-# pinned npx fetch is 0.12.0, which would refuse the flag, so the pane
-# passes --select-out only when the installed binary is new enough.
-# Gate on --version semver (a contract), not --help text (wording can
-# change); --help grep stays as fallback for unparsable versions.
-# When the pin moves to 0.13.0, drop this gate for the npx path.
+# Selection-out needs keifu-tui >= 0.13.0. The pinned npx fetch is
+# 0.13.0, so with no installed binary the flag always passes. An
+# installed older binary would refuse the flag, so the pane passes
+# --select-out only when it is new enough. Gate on --version semver
+# (a contract), not --help text (wording can change); --help grep
+# stays as fallback for unparsable versions.
 hk_keifu_supports_select_out() {
-  command -v keifu-tui >/dev/null 2>&1 || return 1
+  command -v keifu-tui >/dev/null 2>&1 || return 0
   _hk_ver=$(keifu-tui --version 2>/dev/null | sed -n 's/.*\([0-9][0-9]*\)\.\([0-9][0-9]*\)\.\([0-9][0-9]*\).*/\1 \2 \3/p' | head -n 1)
   if [ -n "$_hk_ver" ]; then
     set -- $_hk_ver

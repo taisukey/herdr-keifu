@@ -39,11 +39,9 @@ Two directions, both read-only over the genealogy:
 
 ## Version gate
 
-`--select-out` lands in keifu-tui 0.13.0. Until that release is
-published, the plugin's pinned npx fetch stays at 0.12.0 and the pane
-passes the flag only when the installed `keifu-tui --version` is
->= 0.13.0 (semver gate; `--help` text is only a fallback for
-unparsable versions); otherwise the pane opens without
-selection-out, named on stderr.
-The pin moves to 0.13.0 together with the release, and the gate for
-the npx path comes out then.
+`--select-out` landed in keifu-tui 0.13.0, and the plugin's pinned
+npx fetch is 0.13.0, so the flag always passes on that path. An
+installed older binary is gated on `keifu-tui --version` >= 0.13.0
+(semver gate; `--help` text is only a fallback for unparsable
+versions); otherwise the pane opens without selection-out, named
+on stderr.

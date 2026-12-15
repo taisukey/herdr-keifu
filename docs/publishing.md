@@ -13,8 +13,8 @@ as the other public repositories:
 6. Topic `herdr-plugin` added (the marketplace indexes by topic;
    there is no review or sandbox on that side).
 7. CI green on the first push.
-8. keifu-tui 0.13.0 first: confirm the version exists on the npm
-   registry and carries provenance attestation, and only then move
-   this plugin's pinned npx fetch from 0.12.0 to 0.13.0 and drop the
-   version gate for the npx path. A published version cannot be
-   republished, so the pin must never point at an unverified release.
+8. Done 2026-12-16: keifu-tui 0.13.0 confirmed on the npm registry
+   with provenance attestation, then this plugin's pinned npx fetch
+   moved to 0.13.0 and the version gate for the npx path dropped. A
+   published version cannot be republished, so the pin must never
+   point at an unverified release.
