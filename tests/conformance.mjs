@@ -54,6 +54,7 @@ const isolated = {
   HERDR_KEIFU_CODEX_DIR: none,
   HERDR_KEIFU_COPILOT_DIR: none,
   HERDR_KEIFU_HERMES_DB: path.join(none, "state.db"),
+  HERDR_KEIFU_REMOTE_JSON: path.join(none, "remote.json"),
 };
 const out2 = execFileSync("node", [path.join(here, "..", "bin", "gen-sessions.mjs")],
   { encoding: "utf8", env: { ...process.env, ...isolated, HERDR_KEIFU_CLAUDE_DIR: fix } });
@@ -121,4 +122,48 @@ if (DatabaseSync) {
   console.log(`merged ok: ${d3.nodes.length} nodes, ${d3.edges.length} edges, 6 agents, no leak`);
 } else {
   console.log("merged skipped: node:sqlite unavailable");
+}
+
+// Remote fragment merge: day0 shift, duplicate id and dangling edge
+// skipped by name, broken fragment skipped, --only empty fragment.
+{
+  const fragFile = path.join(fix, "remote.json");
+  // Local fixture day0 = 2026-12-10 (claude session). Fragment day0 is
+  // 2 days earlier, so its day 5 must land on local day 3.
+  const fragDay0 = Math.floor(Date.parse("2026-12-08T00:00:00Z") / 86400000);
+  fs.writeFileSync(fragFile, JSON.stringify({
+    grammar: 1, meta: { day0: fragDay0 },
+    nodes: [
+      { id: "hm-remote01", label: "2026-12-13 hm-remote01", day: 5, group: "hermes" },
+      { id: "cc-aaaa1111", label: "dup", day: 5, group: "hermes" },
+      { id: 42, label: "broken", day: 5, group: "hermes" },
+    ],
+    edges: [
+      { from: "project:claude-code:proj-a", to: "hm-remote01", type: "session", day: 5 },
+      { from: "hm-remote01", to: "hm-missing", type: "branch", day: 5 },
+    ],
+    events: [],
+  }));
+  const out4 = execFileSync("node", [path.join(here, "..", "bin", "gen-sessions.mjs")],
+    { encoding: "utf8", env: { ...process.env, ...isolated,
+      HERDR_KEIFU_CLAUDE_DIR: fix, HERDR_KEIFU_REMOTE_JSON: fragFile } });
+  const d4 = JSON.parse(out4);
+  const remote = d4.nodes.find((n) => n.id === "hm-remote01");
+  assert.ok(remote, "remote node merged");
+  assert.equal(remote.day, 3, "day shifted by day0 difference");
+  assert.equal(d4.nodes.filter((n) => n.id === "cc-aaaa1111").length, 1, "duplicate remote id skipped");
+  assert.ok(!d4.edges.some((e) => e.to === "hm-missing"), "dangling remote edge skipped");
+  assert.ok(d4.edges.some((e) => e.to === "hm-remote01" && e.day === 3), "remote edge day shifted");
+  // Broken fragment: skipped by name, local data still produced.
+  fs.writeFileSync(fragFile, "not json");
+  const out5 = execFileSync("node", [path.join(here, "..", "bin", "gen-sessions.mjs")],
+    { encoding: "utf8", env: { ...process.env, ...isolated,
+      HERDR_KEIFU_CLAUDE_DIR: fix, HERDR_KEIFU_REMOTE_JSON: fragFile } });
+  assert.equal(JSON.parse(out5).nodes.length, 2, "broken fragment skipped, local intact");
+  // --only with no data: empty fragment, never the fictional sample.
+  const out6 = execFileSync("node", [path.join(here, "..", "bin", "gen-sessions.mjs"), "--only", "hermes"],
+    { encoding: "utf8", env: { ...process.env, ...isolated } });
+  const d6 = JSON.parse(out6);
+  assert.equal(d6.nodes.length, 0, "--only empty fragment");
+  console.log("remote ok: merge, day shift, dup/dangling/broken skipped, --only empty");
 }

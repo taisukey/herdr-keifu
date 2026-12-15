@@ -53,7 +53,7 @@ command = "taisukey.keifu-lineage.open"
 | Gemini（Antigravity CLI） | `~/.gemini/antigravity-cli/conversations/` | ファイル名と日付だけ。中身は開きません |
 | Codex CLI | `~/.codex/sessions/` の rollout ファイル | 冒頭の `session_meta` 行だけ |
 | Copilot CLI | `~/.copilot/session-state/<id>/workspace.yaml` | id、cwd、created_at。セッション名は読み出しません |
-| Hermes | `~/.hermes/state.db` の sessions 表 | Node >= 22.5 が必要。ローカルファイルのみ |
+| Hermes | `~/.hermes/state.db` の sessions 表 | Node >= 22.5 が必要。ローカル、または SSH 経由のリモート断片（下記） |
 
 いずれも構造メタデータ（セッションID、開始時刻、プロジェクト、記録が
 あれば親）だけで、会話本文もタイトルも出力へ一切入れません。既定で
@@ -63,8 +63,17 @@ command = "taisukey.keifu-lineage.open"
 ブラウザ版 Gemini）の記録は提供側にあり自分のマシンには無いため、
 読める物が無く対象外です。手元にセッション記録が無いハーネス
 （Pi、OpenClaw、Aider 等）は、実物が現れるまでアダプタを作りません。
-形式の推測はしません。別マシンの Hermes も読みません。転送の仕組みは
-意図的に置いていません。
+形式の推測はしません。
+
+別マシンの Hermes（既定オフ）: `HERDR_KEIFU_HERMES_SSH` に ssh の
+ホスト名を設定すると、ペインがそのマシンから系譜の断片を取りに行き、
+ローカルの系譜へ統合して、終了時に削除します。相手のマシンにはこの
+プラグインを `~/herdr-keifu` に置いておく必要があります（コマンドは
+`HERDR_KEIFU_HERMES_REMOTE_CMD` で上書き可能）。断片は相手側で
+`node bin/gen-sessions.mjs --only hermes` が構造メタデータだけで
+作ります。日付は断片の `meta.day0` で揃えます。取得に失敗したら
+名前付きで飛ばし、ペインはローカルの系譜で開きます。変数を設定
+しなければ、外への接続は一切しません。
 
 往復については、`stats` アクションが系譜へ質問して答えを出します。
 選択したノードをエージェントへ返すには keifu-tui 本体に選択を外へ出す口が
@@ -74,8 +83,10 @@ command = "taisukey.keifu-lineage.open"
 ## データ
 
 すべて自分のマシンの中に留まります。系譜 JSON は権限600の一時ファイルに
-書かれ、ペイン終了時に削除されます。どこへもアップロードされません。
-ネットワークアクセスは、上記の任意の版固定 `npx` 取得だけです。
+書かれ、ペイン終了時に削除されます。取得したリモート断片も同様です。
+どこへもアップロードされません。ネットワークアクセスは、上記の任意の
+版固定 `npx` 取得と、`HERDR_KEIFU_HERMES_SSH` を設定した時だけの、
+自分のマシンへの ssh 断片取得だけです。
 
 ## herdr 無しで試す
 

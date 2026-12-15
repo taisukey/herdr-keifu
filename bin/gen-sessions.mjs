@@ -20,8 +20,17 @@
 // - Hermes: ~/.hermes/state.db, sessions table
 //   (HERDR_KEIFU_HERMES_DB). Picks id, parent_session_id, cwd,
 //   started_at. Needs node:sqlite (Node >= 22.5), skipped by name
-//   without it. Local file only: reading another machine's Hermes
-//   record would need a transfer mechanism, which does not exist here.
+//   without it. Local file only by itself; another machine's Hermes
+//   record joins via a remote fragment (below), fetched over SSH by
+//   open-keifu.sh only when HERDR_KEIFU_HERMES_SSH is set (default off).
+// Remote fragment: HERDR_KEIFU_REMOTE_JSON points at a keifu-grammar
+// JSON fragment (nodes/edges, e.g. produced on the other machine by
+// `node bin/gen-sessions.mjs --only hermes`). It merges into the local
+// genealogy; duplicate ids and dangling edges are skipped by name, a
+// missing or broken fragment is skipped by name and never stops the
+// run. Day alignment: fragments carry meta.day0 (epoch day of day 0),
+// and node/edge days shift by the difference. A fragment without
+// meta.day0 merges with its relative days unchanged, and says so.
 // Web agents keep no local transcript, so there is nothing local to
 // read; they stay out of scope.
 //
@@ -302,8 +311,21 @@ function hermesSessions() {
 // --- Merge -------------------------------------------------------------
 const PREFIX = { "claude-code": "cc", opencode: "oc", gemini: "gm", codex: "cx", copilot: "cp", hermes: "hm" };
 
+const ADAPTERS = {
+  "claude-code": claudeSessions, opencode: opencodeSessions,
+  gemini: geminiSessions, codex: codexSessions,
+  copilot: copilotSessions, hermes: hermesSessions,
+};
+const onlyIdx = process.argv.indexOf("--only");
+const only = onlyIdx >= 0 ? process.argv[onlyIdx + 1] : null;
+if (only !== null && !ADAPTERS[only]) {
+  console.error(`herdr-keifu: unknown adapter for --only: ${only} (known: ${Object.keys(ADAPTERS).join(", ")})`);
+  process.exit(2);
+}
+
 function realData() {
-  const sessions = [...claudeSessions(), ...opencodeSessions(), ...geminiSessions(), ...codexSessions(), ...copilotSessions(), ...hermesSessions()];
+  const sessions = only ? ADAPTERS[only]()
+    : Object.values(ADAPTERS).flatMap((fn) => fn());
   if (!sessions.length) return null;
   // Limit per agent, so one busy agent cannot push the others out.
   const byAgent = new Map();
@@ -350,9 +372,62 @@ function realData() {
   for (const s of kept) if (s.nodeId) counts[s.agent] = (counts[s.agent] || 0) + 1;
   console.error("herdr-keifu: sessions by agent: " +
     Object.entries(counts).map(([a, n]) => `${a} ${n}`).join(", "));
-  return { grammar: 1, nodes, edges, events: [] };
+  return { grammar: 1, nodes, edges, events: [], meta: { day0 } };
 }
 
-const data = realData();
+// Merge a remote fragment (HERDR_KEIFU_REMOTE_JSON) into data. Returns
+// data unchanged (with a named skip on stderr) when the fragment is
+// absent, broken, or not grammar 1.
+function mergeRemote(data) {
+  const file = process.env.HERDR_KEIFU_REMOTE_JSON;
+  if (!file) return data;
+  let frag;
+  try { frag = JSON.parse(fs.readFileSync(file, "utf8")); }
+  catch {
+    console.error(`herdr-keifu: skipping remote fragment ${path.basename(file)} (missing or broken)`);
+    return data;
+  }
+  if (!frag || !Array.isArray(frag.nodes) || !Array.isArray(frag.edges)
+      || (frag.grammar !== undefined && frag.grammar !== 1)) {
+    console.error(`herdr-keifu: skipping remote fragment ${path.basename(file)} (not a grammar 1 fragment)`);
+    return data;
+  }
+  const localDay0 = data && data.meta && Number.isFinite(data.meta.day0) ? data.meta.day0 : null;
+  const fragDay0 = frag.meta && Number.isFinite(frag.meta.day0) ? frag.meta.day0 : null;
+  let shift = 0;
+  if (localDay0 !== null && fragDay0 !== null) shift = fragDay0 - localDay0;
+  else if (data) console.error("herdr-keifu: remote fragment has no meta.day0; merging with relative days unchanged");
+  const base = data || { grammar: 1, nodes: [], edges: [], events: [], meta: { day0: fragDay0 } };
+  const seen = new Set(base.nodes.map((n) => n.id));
+  const keptIds = new Set();
+  let added = 0;
+  for (const n of frag.nodes) {
+    if (!n || typeof n.id !== "string") {
+      console.error("herdr-keifu: skipping broken remote node"); continue;
+    }
+    if (seen.has(n.id)) {
+      console.error(`herdr-keifu: skipping duplicate remote node ${n.id}`); continue;
+    }
+    seen.add(n.id); keptIds.add(n.id); added++;
+    base.nodes.push({ ...n, day: Number.isFinite(n.day) ? n.day + shift : n.day });
+  }
+  for (const e of frag.edges) {
+    if (!e || !seen.has(e.from) || !seen.has(e.to)
+        || (!keptIds.has(e.from) && !keptIds.has(e.to))) {
+      console.error(`herdr-keifu: skipping dangling remote edge ${e && e.from} -> ${e && e.to}`);
+      continue;
+    }
+    base.edges.push({ ...e, day: Number.isFinite(e.day) ? e.day + shift : e.day });
+  }
+  console.error(`herdr-keifu: remote fragment merged: ${added} nodes (day shift ${shift})`);
+  return base;
+}
+
+let data = mergeRemote(realData());
+if (!data && only) {
+  // A fragment must never inject fiction: empty genealogy instead.
+  console.error(`herdr-keifu: no ${only} sessions found; empty fragment`);
+  data = { grammar: 1, nodes: [], edges: [], events: [], meta: {} };
+}
 if (!data) console.error("herdr-keifu: no agent sessions found; showing fictional sample");
 process.stdout.write(JSON.stringify(data || sample(), null, 2) + "\n");
