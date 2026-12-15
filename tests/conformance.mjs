@@ -437,8 +437,8 @@ if (DatabaseSync) {
   const cfg = path.join(fix, "cfg");
   fs.mkdirSync(stubBin); fs.mkdirSync(cfg);
   const argsFile = path.join(fix, "keifu-args");
-  const stub = (help) => fs.writeFileSync(path.join(stubBin, "keifu-tui"),
-    `#!/bin/sh\nif [ "$1" = "--help" ]; then echo "${help}"; exit 0; fi\n` +
+  const stub = (version) => fs.writeFileSync(path.join(stubBin, "keifu-tui"),
+    `#!/bin/sh\nif [ "$1" = "--version" ]; then echo "keifu-tui ${version}"; exit 0; fi\n` +
     `printf '%s\n' "$@" > "${argsFile}"\n`, { mode: 0o755 });
   const runOpen = (extra = {}) => spawnSync("sh",
     [path.join(here, "..", "bin", "open-keifu.sh")],
@@ -448,13 +448,19 @@ if (DatabaseSync) {
 
   // keifu-tui >= 0.13.0 (advertises --select-out): pane passes the flag
   // with the default path in the plugin config dir.
-  stub("keifu-tui <data.json> --select-out <file>");
+  stub("0.13.0");
   let r = runOpen();
   assert.equal(r.status, 0, r.stderr);
   let args = fs.readFileSync(argsFile, "utf8").trim().split("\n");
   assert.ok(args.includes("--select-out"), "select-out passed");
-  assert.equal(args[args.indexOf("--select-out") + 1],
-    path.join(cfg, "selected.json"), "default selected.json path");
+  assert.match(args[args.indexOf("--select-out") + 1],
+    new RegExp("^" + cfg.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "/selected\\.[A-Za-z0-9-]+\\.json$"),
+    "default per-instance selected.<nonce>.json path");
+  const firstSel = args[args.indexOf("--select-out") + 1];
+  r = runOpen();
+  args = fs.readFileSync(argsFile, "utf8").trim().split("\n");
+  assert.notEqual(args[args.indexOf("--select-out") + 1], firstSel,
+    "parallel panes get distinct selection files");
 
   // Config override path, and off.
   r = runOpen({ HERDR_KEIFU_SELECT_OUT: path.join(fix, "elsewhere.json") });
@@ -466,7 +472,7 @@ if (DatabaseSync) {
   assert.ok(!args.includes("--select-out"), "off disables select-out");
 
   // Older keifu-tui: pane opens without the flag, named on stderr.
-  stub("keifu-tui <data.json>");
+  stub("0.12.0");
   r = runOpen();
   assert.equal(r.status, 0, r.stderr);
   args = fs.readFileSync(argsFile, "utf8").trim().split("\n");
@@ -488,5 +494,20 @@ if (DatabaseSync) {
   assert.match(runSelected().stdout, /cancel \(selected: null\)/);
   assert.match(runSelected({ HERDR_KEIFU_SELECT_OUT: "off" }).stdout,
     /selection-out is off/);
+  // Consumer validation: bad schema, type mismatch, control chars.
+  fs.writeFileSync(path.join(cfg, "selected.bad1.json"),
+    '{"schema":2,"selected":"x","node":{"id":"x","label":"X"}}\n');
+  let rs = runSelected();
+  assert.equal(rs.status, 1); assert.match(rs.stdout, /invalid: schema is not 1/);
+  fs.rmSync(path.join(cfg, "selected.bad1.json"));
+  fs.writeFileSync(path.join(cfg, "selected.bad2.json"),
+    '{"schema":1,"selected":"x","node":{"id":"y","label":"X"}}\n');
+  rs = runSelected();
+  assert.equal(rs.status, 1); assert.match(rs.stdout, /node\.id does not match/);
+  fs.rmSync(path.join(cfg, "selected.bad2.json"));
+  fs.writeFileSync(path.join(cfg, "selected.ctl.json"),
+    JSON.stringify({ schema: 1, selected: "c1", node: { id: "c1", label: "A\u001b[31mB\u202eC" } }) + "\n");
+  const ctl = JSON.parse(runSelected().stdout);
+  assert.equal(ctl.node.label, "A[31mBC", "control/bidi stripped from label");
   console.log("roundtrip ok: select-out gate, path promise, selected action");
 }

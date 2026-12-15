@@ -13,19 +13,27 @@ Two directions, both read-only over the genealogy:
   ```
 
   Optional node fields (`kind`, `group`, `day`) appear only when
-  present. Ctrl-C cancels and writes `{"schema":1,"selected":null}`
-  instead, overwriting any stale selection, so a reader can tell
+  present. At startup keifu-tui removes any existing target file:
+  no file means no selection yet, so SIGKILL or a crash cannot leave
+  a stale selection behind. Ctrl-C cancels and writes
+  `{"schema":1,"selected":null}` instead, so a reader can tell
   "cancelled" from "chose this earlier". Signals (SIGTERM/SIGHUP/
-  SIGINT) also write the explicit null.
+  SIGINT) also write the explicit null. Exit codes: quit 0, cancel
+  130 (128+SIGINT; SIGTERM 143, SIGHUP 129).
 
 ## The file promise
 
-- Default path: `$HERDR_PLUGIN_CONFIG_DIR/selected.json`
-  (fallback `~/.config/herdr/plugins/config/taisukey.keifu-lineage/selected.json`).
+- Default path: a per-instance `selected.<nonce>.json` in
+  `$HERDR_PLUGIN_CONFIG_DIR` (fallback
+  `~/.config/herdr/plugins/config/taisukey.keifu-lineage/`), so
+  parallel panes never overwrite each other's selection.
 - `HERDR_KEIFU_SELECT_OUT` (environment or plugin config file)
-  overrides the path; the value `off` disables selection-out.
-- The `selected` action prints the file, or names the missing /
-  cancelled state. Agents can also read the file directly.
+  overrides with one exact path (sharing it between panes is then
+  the user's choice); the value `off` disables selection-out.
+- The `selected` action prints the newest selection file after
+  validating it (schema, types, 64 KiB cap; control/bidi characters
+  stripped), or names the missing / cancelled / invalid state.
+  Agents can also read the files directly and apply the same checks.
 - keifu-tui refuses a symlink at the target by name and never follows
   it; the write is tmp + rename in the same directory.
 
@@ -33,7 +41,9 @@ Two directions, both read-only over the genealogy:
 
 `--select-out` lands in keifu-tui 0.13.0. Until that release is
 published, the plugin's pinned npx fetch stays at 0.12.0 and the pane
-passes the flag only when the installed `keifu-tui --help` advertises
-it; otherwise the pane opens without selection-out, named on stderr.
+passes the flag only when the installed `keifu-tui --version` is
+>= 0.13.0 (semver gate; `--help` text is only a fallback for
+unparsable versions); otherwise the pane opens without
+selection-out, named on stderr.
 The pin moves to 0.13.0 together with the release, and the gate for
 the npx path comes out then.

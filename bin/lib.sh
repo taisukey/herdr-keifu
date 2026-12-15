@@ -125,22 +125,40 @@ hk_run_keifu() {
   fi
 }
 
-# Where the pane's selection lands (round-trip). Default: selected.json
-# in the plugin config dir. HERDR_KEIFU_SELECT_OUT (env or config file)
-# overrides the path; the value "off" disables selection-out entirely.
+# Where the pane's selection lands (round-trip). Default: a
+# per-instance file selected.<nonce>.json in the plugin config dir,
+# so parallel panes never overwrite each other's selection; the
+# selected action reads the newest one. HERDR_KEIFU_SELECT_OUT (env
+# or config file) overrides with one exact path (sharing that path
+# between panes is then the user's choice); "off" disables.
+hk_select_out_dir() {
+  printf '%s\n' "${HERDR_PLUGIN_CONFIG_DIR:-$HOME/.config/herdr/plugins/config/taisukey.keifu-lineage}"
+}
 hk_select_out_path() {
   case "${HERDR_KEIFU_SELECT_OUT:-}" in
     off) return 1 ;;
-    "") printf '%s\n' "${HERDR_PLUGIN_CONFIG_DIR:-$HOME/.config/herdr/plugins/config/taisukey.keifu-lineage}/selected.json" ;;
+    "")
+      _hk_nonce=$(od -An -N6 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n')
+      [ -n "$_hk_nonce" ] || _hk_nonce="$$-$(date +%s)"
+      printf '%s\n' "$(hk_select_out_dir)/selected.$_hk_nonce.json" ;;
     *) printf '%s\n' "$HERDR_KEIFU_SELECT_OUT" ;;
   esac
 }
 
 # Selection-out needs keifu-tui >= 0.13.0. Until that is published the
 # pinned npx fetch is 0.12.0, which would refuse the flag, so the pane
-# passes --select-out only when the installed binary advertises it in
-# --help. When the pin moves to 0.13.0, drop this gate for the npx path.
+# passes --select-out only when the installed binary is new enough.
+# Gate on --version semver (a contract), not --help text (wording can
+# change); --help grep stays as fallback for unparsable versions.
+# When the pin moves to 0.13.0, drop this gate for the npx path.
 hk_keifu_supports_select_out() {
   command -v keifu-tui >/dev/null 2>&1 || return 1
+  _hk_ver=$(keifu-tui --version 2>/dev/null | sed -n 's/.*\([0-9][0-9]*\)\.\([0-9][0-9]*\)\.\([0-9][0-9]*\).*/\1 \2 \3/p' | head -n 1)
+  if [ -n "$_hk_ver" ]; then
+    set -- $_hk_ver
+    [ "$1" -gt 0 ] && return 0
+    [ "$2" -ge 13 ] && return 0
+    return 1
+  fi
   keifu-tui --help 2>/dev/null | grep -q -- '--select-out'
 }

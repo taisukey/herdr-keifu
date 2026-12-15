@@ -88,14 +88,16 @@ Round-trip: the `stats` action asks the genealogy a question and prints
 the answer, and the pane hands the chosen node back as a file. With
 keifu-tui >= 0.13.0 installed, quitting the pane with `q` writes the
 selected node as one line of JSON
-(`{"schema":1,"selected":"<id>","node":{...}}`, mode 600) to
-`selected.json` in the plugin config dir
-(`$HERDR_PLUGIN_CONFIG_DIR/selected.json`); Ctrl-C writes an explicit
-`{"schema":1,"selected":null}` so a stale selection is never mistaken
-for a fresh one. Set `HERDR_KEIFU_SELECT_OUT` (environment or plugin
-config file) to choose another path, or to `off` to disable. The
-`selected` action prints the last selection (or names the missing /
-cancelled state). Until keifu-tui 0.13.0 is published, the pinned npx
+(`{"schema":1,"selected":"<id>","node":{...}}`, mode 600) to a
+per-instance `selected.<nonce>.json` in the plugin config dir, so
+parallel panes never overwrite each other; at startup any existing
+target is removed (no file = no selection yet, even after SIGKILL),
+and Ctrl-C writes an explicit `{"schema":1,"selected":null}` so a
+stale selection is never mistaken for a fresh one. Set
+`HERDR_KEIFU_SELECT_OUT` (environment or plugin config file) to
+choose one exact path, or to `off` to disable. The `selected`
+action validates and prints the newest selection (or names the
+missing / cancelled / invalid state). Until keifu-tui 0.13.0 is published, the pinned npx
 fetch stays at 0.12.0 and the pane opens without selection-out, named
 on stderr; the pin moves to 0.13.0 together with that release. See
 [docs/roundtrip.md](docs/roundtrip.md).
