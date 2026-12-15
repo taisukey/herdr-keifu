@@ -51,6 +51,7 @@ const isolated = {
   HERDR_KEIFU_CLAUDE_DIR: none,
   HERDR_KEIFU_OPENCODE_DB: path.join(none, "opencode.db"),
   HERDR_KEIFU_GEMINI_DIR: none,
+  HERDR_KEIFU_CODEX_DIR: none,
 };
 const out2 = execFileSync("node", [path.join(here, "..", "bin", "gen-sessions.mjs")],
   { encoding: "utf8", env: { ...process.env, ...isolated, HERDR_KEIFU_CLAUDE_DIR: fix } });
@@ -76,21 +77,28 @@ if (DatabaseSync) {
   const gemDir = path.join(fix, "gemini");
   fs.mkdirSync(gemDir);
   fs.writeFileSync(path.join(gemDir, "conv-1234.db"), "not opened");
+  const codexDir = path.join(fix, "codex", "2026", "12", "13");
+  fs.mkdirSync(codexDir, { recursive: true });
+  fs.writeFileSync(path.join(codexDir, "rollout-x.jsonl"),
+    '{"timestamp":"2026-12-13T09:00:00Z","type":"session_meta","payload":{"id":"cxsession1","timestamp":"2026-12-13T09:00:00Z","cwd":"/home/u/proj-c","base_instructions":{"text":"SECRET"}}}\n' +
+    '{"type":"response_item","payload":{"role":"user","content":"SECRET"}}\n');
+  fs.writeFileSync(path.join(codexDir, "rollout-broken.jsonl"), "not json\n");
   const out3 = execFileSync("node", [path.join(here, "..", "bin", "gen-sessions.mjs")],
     { encoding: "utf8", env: { ...process.env, ...isolated,
       HERDR_KEIFU_CLAUDE_DIR: fix, HERDR_KEIFU_OPENCODE_DB: dbPath,
-      HERDR_KEIFU_GEMINI_DIR: gemDir } });
+      HERDR_KEIFU_GEMINI_DIR: gemDir,
+      HERDR_KEIFU_CODEX_DIR: path.join(fix, "codex") } });
   assert.ok(!out3.includes("SECRET"), "opencode title leaked");
   const d3 = JSON.parse(out3);
   const groups = new Set(d3.nodes.map((n) => n.group));
-  assert.ok(groups.has("claude-code") && groups.has("opencode") && groups.has("gemini"),
-    "all three agents present");
+  assert.ok(groups.has("claude-code") && groups.has("opencode") && groups.has("gemini")
+    && groups.has("codex"), "all four agents present");
   assert.ok(d3.edges.some((e) => e.from === "oc-ocparent" && e.to === "oc-occhild2"),
     "opencode parent edge");
   const ids3 = new Set(d3.nodes.map((n) => n.id));
   assert.equal(ids3.size, d3.nodes.length, "no duplicate ids after merge");
   for (const e of d3.edges) assert.ok(ids3.has(e.from) && ids3.has(e.to), "no dangling after merge");
-  console.log(`merged ok: ${d3.nodes.length} nodes, ${d3.edges.length} edges, 3 agents, no leak`);
+  console.log(`merged ok: ${d3.nodes.length} nodes, ${d3.edges.length} edges, 4 agents, no leak`);
 } else {
   console.log("merged skipped: node:sqlite unavailable");
 }

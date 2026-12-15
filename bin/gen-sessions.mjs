@@ -11,8 +11,11 @@
 // - Gemini (Antigravity CLI): ~/.gemini/antigravity-cli/conversations/*.db
 //   (HERDR_KEIFU_GEMINI_DIR). One file per conversation; only the file
 //   name (conversation id) and mtime are used, the DB is never opened.
-// Codex CLI has no adapter yet. Web agents keep no local transcript, so
-// there is nothing local to read; they stay out of scope.
+// - Codex CLI: ~/.codex/sessions/<yyyy>/<mm>/<dd>/rollout-*.jsonl
+//   (HERDR_KEIFU_CODEX_DIR). Reads only the session_meta line near the
+//   head of each file: id, timestamp, cwd, parent_thread_id when named.
+// Web agents keep no local transcript, so there is nothing local to
+// read; they stay out of scope.
 //
 // All found agents merge into one genealogy: project -> session edges
 // (parent session -> session where the record names a parent), group is
@@ -166,11 +169,58 @@ function geminiSessions() {
   return out;
 }
 
+// --- Codex CLI ---------------------------------------------------------
+// rollout jsonl, one session per file. Only the session_meta line near
+// the head is read (first 64 KB at most); the body is never touched.
+function codexSession(file) {
+  let head;
+  try {
+    const fd = fs.openSync(file, "r");
+    const buf = Buffer.alloc(65536);
+    const n = fs.readSync(fd, buf, 0, buf.length, 0);
+    fs.closeSync(fd);
+    head = buf.toString("utf8", 0, n);
+  } catch { console.error(`herdr-keifu: skipping unreadable ${path.basename(file)}`); return null; }
+  for (const line of head.split("\n").slice(0, 20)) {
+    if (!line.trim()) continue;
+    let d;
+    try { d = JSON.parse(line); } catch { continue; } // broken line: skip
+    if (d.type !== "session_meta" || !d.payload) continue;
+    const p = d.payload;
+    const id = typeof p.id === "string" ? p.id
+      : typeof p.session_id === "string" ? p.session_id : null;
+    const start = Date.parse(p.timestamp || d.timestamp || "");
+    if (!id || !Number.isFinite(start)) break;
+    const project = typeof p.cwd === "string" && p.cwd
+      ? path.basename(p.cwd) || p.cwd : "codex";
+    const parentId = typeof p.parent_thread_id === "string" ? p.parent_thread_id
+      : typeof p.forked_from_id === "string" ? p.forked_from_id : null;
+    return { agent: "codex", id, start, project, parentId };
+  }
+  console.error(`herdr-keifu: skipping broken ${path.basename(file)}`);
+  return null;
+}
+
+function codexSessions() {
+  const root = process.env.HERDR_KEIFU_CODEX_DIR
+    || path.join(home, ".codex", "sessions");
+  let files;
+  try { files = fs.readdirSync(root, { recursive: true }); }
+  catch { return []; }
+  const out = [];
+  for (const f of files) {
+    if (typeof f !== "string" || !f.endsWith(".jsonl")) continue;
+    const s = codexSession(path.join(root, f));
+    if (s) out.push(s);
+  }
+  return out;
+}
+
 // --- Merge -------------------------------------------------------------
-const PREFIX = { "claude-code": "cc", opencode: "oc", gemini: "gm" };
+const PREFIX = { "claude-code": "cc", opencode: "oc", gemini: "gm", codex: "cx" };
 
 function realData() {
-  const sessions = [...claudeSessions(), ...opencodeSessions(), ...geminiSessions()];
+  const sessions = [...claudeSessions(), ...opencodeSessions(), ...geminiSessions(), ...codexSessions()];
   if (!sessions.length) return null;
   // Limit per agent, so one busy agent cannot push the others out.
   const byAgent = new Map();

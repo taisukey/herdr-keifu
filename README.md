@@ -41,7 +41,7 @@ Inside the pane, keifu-tui keys apply: arrows move, Enter re-roots,
 
 ## Status, honestly
 
-Three adapters are in, merged into one genealogy. Claude Code reads
+Four adapters are in, merged into one genealogy. Claude Code reads
 `~/.claude/projects/`; Opencode reads the session table of
 `~/.local/share/opencode/opencode.db` (needs Node >= 22.5 for
 `node:sqlite`; on older Node it is skipped by name); Gemini (Antigravity
@@ -51,7 +51,8 @@ structural metadata only (session id, start time, project) — conversation
 bodies are never read into the output. Most recent 50 sessions per agent by
 default (`HERDR_KEIFU_LIMIT`); broken files and rows are skipped by name.
 With no sessions found it falls back to a fictional sample and says so on
-stderr. The Codex CLI adapter is not in yet. Web agents (ChatGPT, Gemini
+stderr. Codex CLI reads only the `session_meta` line at the head of each
+rollout file under `~/.codex/sessions/`. Web agents (ChatGPT, Gemini
 in the browser) keep their records on the provider's side, not on your
 machine, so there is nothing local to read; they stay out of scope.
 

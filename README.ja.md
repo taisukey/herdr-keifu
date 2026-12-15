@@ -44,7 +44,7 @@ command = "taisukey.keifu-lineage.open"
 
 ## 現状を正直に
 
-アダプタは3つ入り、1つの系譜へ統合されます。Claude Code は
+アダプタは4つ入り、1つの系譜へ統合されます。Claude Code は
 `~/.claude/projects/`、Opencode は
 `~/.local/share/opencode/opencode.db` の session 表（`node:sqlite` のため
 Node >= 22.5 が必要で、古い Node では名前付きで飛ばします）、Gemini
@@ -54,7 +54,8 @@ Node >= 22.5 が必要で、古い Node では名前付きで飛ばします）�
 出力へ一切入れません。既定でエージェントごとの直近50セッション
 （`HERDR_KEIFU_LIMIT`）、壊れたファイルや行は名前付きで飛ばします。
 セッションが無ければ架空サンプルへ落ち、その旨を stderr に出します。
-Codex CLI のアダプタはまだありません。Web エージェント（ChatGPT、
+Codex CLI は `~/.codex/sessions/` の rollout ファイル冒頭の
+`session_meta` 行だけを読みます。Web エージェント（ChatGPT、
 ブラウザ版 Gemini）の記録は提供側にあり自分のマシンには無いため、
 読める物が無く対象外です。
 
