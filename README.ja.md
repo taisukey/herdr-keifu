@@ -13,7 +13,7 @@ herdr プラグインです。文法は1つ。道具は小さく、それぞれ1
 - herdr >= 0.9.0
 - `PATH` 上の Node >= 18（生成スクリプトも keifu-tui も Node で動きます）
 - keifu-tui：`PATH` に無ければ、版を固定した
-  `@taisukey/keifu-tui@0.13.0` を `npx` で取得し、その旨を stderr に
+  `@taisukey/keifu-tui@0.14.0` を `npx` で取得し、その旨を stderr に
   出します。取得を拒否するには `HERDR_KEIFU_NO_FETCH=1` を設定して、
   自分で導入してください。
 
@@ -97,7 +97,7 @@ config ディレクトリのインスタンス別 `selected.<nonce>.json` へ書
 `HERDR_KEIFU_SELECT_OUT`（環境変数またはプラグイン config ファイル）で
 1つのパスへ固定でき、`off` で無効化できます。`selected` アクションは
 最新の選択ファイルを検証して出し、無い場合・キャンセルの場合・不正な場合も
-名前付きで知らせます。npx の版固定は 0.13.0 なので、その経路では
+名前付きで知らせます。npx の版固定は 0.14.0 なので、その経路では
 選択返しが効きます。導入済みの古い keifu-tui では、ペインは選択返し
 無しで開き、その旨を stderr へ出します。詳細は
 [docs/roundtrip.md](docs/roundtrip.md) に書きました。
@@ -140,7 +140,7 @@ HERDR_KEIFU_HERMES_SSH=mx
 
 ```sh
 node bin/gen-sessions.mjs > /tmp/lineage.json
-npx -y @taisukey/keifu-tui@0.13.0 /tmp/lineage.json --print
+npx -y @taisukey/keifu-tui@0.14.0 /tmp/lineage.json --print
 node tests/conformance.mjs
 ```
 
