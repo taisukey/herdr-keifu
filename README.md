@@ -45,7 +45,7 @@ Inside the pane, keifu-tui keys apply:
 - Arrows move, Enter re-roots.
 - `/` searches, `?` shows help, `q` quits.
 
-## Status, honestly
+## Status
 
 Six adapters are in, merged into one genealogy:
 
