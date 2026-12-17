@@ -5,6 +5,7 @@ A herdr plugin that opens the genealogy of your agent sessions in
 pane.
 
 - DeepWiki (AI-generated overview): https://deepwiki.com/taisukey/herdr-keifu
+[![Ask DeepWiki](https://devin.ai/assets/askdeepwiki.png)](https://deepwiki.com/taisukey/herdr-keifu)
 
 One grammar. Many small tools. The data passes between them unchanged.
 
