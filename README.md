@@ -4,8 +4,7 @@ A herdr plugin that opens the genealogy of your agent sessions in
 [keifu-tui](https://www.npmjs.com/package/@taisukey/keifu-tui), in a herdr
 pane.
 
-- DeepWiki (AI-generated overview): https://deepwiki.com/taisukey/herdr-keifu
-[![Ask DeepWiki](https://devin.ai/assets/askdeepwiki.png)](https://deepwiki.com/taisukey/herdr-keifu)
+<a href="https://deepwiki.com/taisukey/herdr-keifu"><img src="https://devin.ai/assets/askdeepwiki.png" alt="Ask DeepWiki" height="20"></a>
 
 One grammar. Many small tools. The data passes between them unchanged.
 

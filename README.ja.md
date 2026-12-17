@@ -4,8 +4,7 @@
 [keifu-tui](https://www.npmjs.com/package/@taisukey/keifu-tui) に開く
 herdr プラグインです。
 
-- DeepWiki（AI生成の概要）：https://deepwiki.com/taisukey/herdr-keifu
-[![Ask DeepWiki](https://devin.ai/assets/askdeepwiki.png)](https://deepwiki.com/taisukey/herdr-keifu)
+<a href="https://deepwiki.com/taisukey/herdr-keifu"><img src="https://devin.ai/assets/askdeepwiki.png" alt="Ask DeepWiki" height="20"></a>
 
 文法は1つ。道具は小さく、それぞれ1つの仕事。データはそのまま渡ります。
 
