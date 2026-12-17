@@ -1,10 +1,10 @@
 # herdr-keifu
 
+<a href="https://deepwiki.com/taisukey/herdr-keifu"><img src="https://devin.ai/assets/askdeepwiki.png" alt="Ask DeepWiki" height="20"></a>
+
 A herdr plugin that opens the genealogy of your agent sessions in
 [keifu-tui](https://www.npmjs.com/package/@taisukey/keifu-tui), in a herdr
 pane.
-
-<a href="https://deepwiki.com/taisukey/herdr-keifu"><img src="https://devin.ai/assets/askdeepwiki.png" alt="Ask DeepWiki" height="20"></a>
 
 One grammar. Many small tools. The data passes between them unchanged.
 
