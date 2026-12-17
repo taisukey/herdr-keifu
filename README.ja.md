@@ -4,6 +4,8 @@
 [keifu-tui](https://www.npmjs.com/package/@taisukey/keifu-tui) に開く
 herdr プラグインです。
 
+- DeepWiki（AI生成の概要）：https://deepwiki.com/taisukey/herdr-keifu
+
 文法は1つ。道具は小さく、それぞれ1つの仕事。データはそのまま渡ります。
 
 席は、いつものターミナルの中で系譜を確認することです。

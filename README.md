@@ -4,6 +4,8 @@ A herdr plugin that opens the genealogy of your agent sessions in
 [keifu-tui](https://www.npmjs.com/package/@taisukey/keifu-tui), in a herdr
 pane.
 
+- DeepWiki (AI-generated overview): https://deepwiki.com/taisukey/herdr-keifu
+
 One grammar. Many small tools. The data passes between them unchanged.
 
 Its seat: checking lineage inside the terminal you already work in.
