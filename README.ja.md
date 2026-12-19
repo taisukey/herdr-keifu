@@ -1,5 +1,7 @@
 # herdr-keifu
 
+<img src="assets/icon.png" alt="herdr-keifu icon" width="88">
+
 <a href="https://deepwiki.com/taisukey/herdr-keifu"><img src="https://devin.ai/assets/askdeepwiki.png" alt="Ask DeepWiki" height="20"></a>
 
 エージェントのセッション系譜を herdr のペインで
