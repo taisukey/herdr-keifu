@@ -1,8 +1,10 @@
 # herdr-keifu
 
-<img src="assets/icon.png" alt="herdr-keifu icon" width="88">
+<p align="center"><img src="assets/icon.png" alt="herdr-keifu icon" width="88"></p>
 
-<a href="https://deepwiki.com/taisukey/herdr-keifu"><img src="https://devin.ai/assets/askdeepwiki.png" alt="Ask DeepWiki" height="20"></a>
+<p align="center">
+  <a href="https://deepwiki.com/taisukey/herdr-keifu"><img src="https://devin.ai/assets/askdeepwiki.png" alt="Ask DeepWiki" height="20"></a>
+</p>
 
 エージェントのセッション系譜を herdr のペインで
 [keifu-tui](https://www.npmjs.com/package/@taisukey/keifu-tui) に開く
