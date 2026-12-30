@@ -249,3 +249,5 @@ One grammar, a renderer for each role:
 
 
 MIT. See [LICENSE](LICENSE). 日本語版は [README.ja.md](README.ja.md)。
+
+Maintained by [Studio Tico](https://studiotico.com/).

@@ -251,3 +251,5 @@ node tests/conformance.mjs
 
 
 MIT。[LICENSE](LICENSE) を参照してください。English: [README.md](README.md)。
+
+保守は [Studio Tico](https://studiotico.com/) が行っています。
