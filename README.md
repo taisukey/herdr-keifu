@@ -21,7 +21,7 @@ It draws; it does not drive your agents.
 - Node >= 18 on `PATH` (the generator and keifu-tui both run on Node)
 - keifu-tui:
   - If `keifu-tui` is not on `PATH`, the plugin fetches the pinned
-    `@taisukey/keifu-tui@0.14.0` via `npx`, and says so on stderr.
+    `@taisukey/keifu-tui@0.17.0` via `npx`, and says so on stderr.
   - Set `HERDR_KEIFU_NO_FETCH=1` to refuse the fetch and install it yourself.
 
 ## Install
@@ -147,7 +147,7 @@ Selection-out, with keifu-tui >= 0.13.0 installed:
 
 Version notes:
 
-- The pinned npx fetch is 0.14.0, so selection-out works on that path.
+- The pinned npx fetch is 0.17.0, so selection-out works on that path.
 - An installed older keifu-tui opens the pane without it, named on stderr.
 - Details: [docs/roundtrip.md](docs/roundtrip.md).
 
@@ -216,7 +216,7 @@ Temp files and ssh:
 
 ```sh
 node bin/gen-sessions.mjs > /tmp/lineage.json
-npx -y @taisukey/keifu-tui@0.14.0 /tmp/lineage.json --print
+npx -y @taisukey/keifu-tui@0.17.0 /tmp/lineage.json --print
 node tests/conformance.mjs
 ```
 

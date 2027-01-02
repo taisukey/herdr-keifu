@@ -20,7 +20,7 @@ herdr プラグインです。
 - herdr >= 0.9.0
 - `PATH` 上の Node >= 18（生成スクリプトも keifu-tui も Node で動きます）
 - keifu-tui：
-  - `PATH` に無ければ、版を固定した `@taisukey/keifu-tui@0.14.0` を
+  - `PATH` に無ければ、版を固定した `@taisukey/keifu-tui@0.17.0` を
     `npx` で取得し、その旨を stderr に出します。
   - 取得を拒否するには `HERDR_KEIFU_NO_FETCH=1` を設定して、
     自分で導入してください。
@@ -150,7 +150,7 @@ command = "taisukey.keifu-lineage.open"
 
 版についての注意です。
 
-- npx の版固定は 0.14.0 なので、その経路では選択返しが効きます。
+- npx の版固定は 0.17.0 なので、その経路では選択返しが効きます。
 - 導入済みの古い keifu-tui では、ペインは選択返し無しで開き、
   その旨を stderr へ出します。
 - 詳細は [docs/roundtrip.md](docs/roundtrip.md) に書きました。
@@ -218,7 +218,7 @@ SQLite についてです。
 
 ```sh
 node bin/gen-sessions.mjs > /tmp/lineage.json
-npx -y @taisukey/keifu-tui@0.14.0 /tmp/lineage.json --print
+npx -y @taisukey/keifu-tui@0.17.0 /tmp/lineage.json --print
 node tests/conformance.mjs
 ```
 
